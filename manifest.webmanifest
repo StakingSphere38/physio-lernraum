@@ -1,0 +1,2 @@
+{"name":"Physio-Lernraum","short_name":"Physio-Lernen","description":"Lern-App für die Physiotherapie-Ausbildung: Unterlagen hochladen, Karteikarten, Quiz und Erklärungen.","lang":"de","start_url":"./","scope":"./","display":"standalone","background_color":"#f6fafa","theme_color":"#0f4c5c",
+"icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png"},{"src":"icon-512.png","sizes":"512x512","type":"image/png"},{"src":"icon-maskable.png","sizes":"512x512","type":"image/png","purpose":"maskable"},{"src":"icon.svg","sizes":"any","type":"image/svg+xml"}]}

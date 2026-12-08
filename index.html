@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0f4c5c"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Physio-Lernraum"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Physio-Lernraum</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: freundlich, ruhig, klar wie ein gutes Lehrbuch der Physiotherapie
+   IDEA: ein Karteikasten im Behandlungsraum: Unterlagen rein, Karten raus, üben
+   PICTURE: die Ablage (Dropzone mit stilisierter Wirbelsäule) und die Lernkarte selbst
+   COLOUR and TYPE: Petrol als Hauptfläche, Weiß, Koralle als Akzent; Sora + Inter
+   LAYOUT: Kopfband mit Reitern, eine Arbeitsfläche, auf dem Handy Navigation unten */
+:root{color-scheme:light dark;--bg:light-dark(#f6fafa,#0b1a1f);--card:light-dark(#ffffff,#12262d);--ink:light-dark(#0d2a33,#e4f0f2);--mute:light-dark(#53707a,#93b0b8);--pet:light-dark(#0f4c5c,#16657a);--soft:light-dark(#e3f0f2,#173740);--line:light-dark(#cfe0e4,#234650);--co:#ff6b4a;--ok:light-dark(#1f7a55,#5fd3a0);--bad:light-dark(#c2412a,#ff8a70)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;padding-bottom:84px}
+h1,h2,h3{font-family:Sora,Inter,sans-serif;line-height:1.1;margin:0 0 .4em;text-wrap:balance}
+h2{font-size:clamp(24px,4vw,32px)}h3{font-size:18px}
+.top{background:var(--pet);color:#fff;padding:calc(18px + env(safe-area-inset-top)) max(5vw,16px) 0}
+.top h1{font-size:clamp(24px,4.5vw,36px);margin:0}
+.top p{margin:4px 0 14px;opacity:.85;font-size:15px}
+nav{display:flex;gap:4px}
+nav a{color:#fff;text-decoration:none;padding:10px 16px;border-radius:12px 12px 0 0;font-weight:600;opacity:.8;min-height:44px;display:flex;align-items:center;gap:8px}
+nav a.on{background:var(--bg);color:var(--ink);opacity:1}
+nav svg{width:20px;height:20px;flex:none}
+main{max-width:1100px;margin:0 auto;padding:24px max(4vw,16px)}
+.view{display:none}.view.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.mute{color:var(--mute);font-size:14px}
+button,.btn{font:600 15px Inter,sans-serif;border:0;border-radius:12px;padding:11px 16px;min-height:44px;cursor:pointer;background:var(--pet);color:#fff}
+button.sec{background:var(--soft);color:var(--ink)}button.co{background:var(--co);color:#1b0a05}
+button.ghost{background:none;color:var(--mute);padding:8px 10px}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,a:focus-visible,.drop:focus-visible{outline:3px solid var(--co);outline-offset:2px}
+input,select,textarea{font:16px Inter,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;width:100%}
+textarea{min-height:120px;resize:vertical}
+label{font-weight:600;font-size:14px;display:block;margin-bottom:4px}
+.drop{border:2px dashed var(--pet);border-radius:20px;background:var(--soft);padding:28px;display:grid;grid-template-columns:120px 1fr;gap:24px;align-items:center;cursor:pointer;transition:background .2s}
+.drop.over{background:light-dark(#cfe8ec,#1e4a55)}
+.drop svg{width:120px;height:170px}
+.drop h2{margin-bottom:6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{background:var(--soft);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:6px 14px;min-height:38px;font-weight:500;font-size:14px}
+.chip.on{background:var(--pet);color:#fff;border-color:var(--pet)}
+.fach{font:600 13px Inter;color:var(--mute);margin:18px 0 8px}
+.mat{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.mat input{width:24px;height:24px;min-height:0}
+.mat b{display:block;overflow-wrap:anywhere}
+.flash{min-height:260px;display:flex;flex-direction:column;justify-content:center;text-align:center;font-size:clamp(18px,3vw,22px);padding:28px;border-radius:20px;background:var(--card);border:2px solid var(--line);box-shadow:0 10px 0 -4px var(--soft),0 20px 0 -8px var(--line);cursor:pointer;white-space:pre-wrap;overflow-wrap:anywhere}
+.flash .a{border-top:2px dashed var(--line);margin-top:18px;padding-top:18px;color:var(--pet);font-size:.9em}
+:root[data-theme=dark] .flash .a{color:#8fd8e8}
+.boxes{display:flex;gap:6px;align-items:flex-end;height:40px}
+.boxes i{flex:1;background:var(--pet);border-radius:4px 4px 0 0;min-height:3px}
+.opt{display:block;width:100%;text-align:left;background:var(--card);color:var(--ink);border:2px solid var(--line);margin:8px 0;font-weight:500}
+.opt.right{border-color:var(--ok);background:light-dark(#e5f6ee,#123a2b)}.opt.wrong{border-color:var(--bad);background:light-dark(#fdecea,#3d1e18)}
+.msg{padding:12px 16px;border-radius:14px;margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere;max-width:92%}
+.msg.u{background:var(--pet);color:#fff;margin-left:auto}.msg.c{background:var(--card);border:1px solid var(--line)}
+.note{background:light-dark(#fff4e5,#3a2a12);border-radius:12px;padding:10px 14px;font-size:14px;margin:0 0 16px}
+.prog{height:8px;background:var(--soft);border-radius:8px;overflow:hidden}.prog i{display:block;height:100%;background:var(--co);width:0;transition:width .3s}
+dialog{border:0;border-radius:18px;padding:22px;width:min(560px,94vw);background:var(--card);color:var(--ink)}
+dialog::backdrop{background:#0008}
+.cardrow{padding:12px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:1fr auto;gap:10px}
+.cardrow p{margin:0;overflow-wrap:anywhere}
+.small{font-size:13px}
+.aim{display:flex;gap:12px;align-items:flex-start;font-weight:400;font-size:15px;padding:14px 0 10px;border-top:1px solid var(--line);margin:0;cursor:pointer}.aim input{width:22px;height:22px;min-height:0;flex:none;margin-top:1px;accent-color:var(--pet)}.sub{padding:0 0 12px 34px}
+.steps{padding-left:22px}.steps li{margin:6px 0}a{color:inherit}
+.gfx{max-width:100%;padding:8px;margin-left:0;margin-right:0}.gfx img{display:block;width:100%;max-width:800px;background:#fff;border-radius:10px}
+@media(max-width:600px){
+ nav{position:fixed;bottom:0;left:0;right:0;background:var(--pet);z-index:9;justify-content:space-around;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+ nav a{flex-direction:column;gap:2px;font-size:11px;padding:6px 4px;border-radius:12px;flex:1;justify-content:center}
+ nav a.on{background:#ffffff26;color:#fff}
+ .drop{grid-template-columns:1fr;text-align:center;padding:20px}.drop svg{margin:auto;height:110px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<header class="top">
+ <h1>Physio-Lernraum</h1>
+ <p>Für die Physiotherapie-Ausbildung: Unterlagen hochladen, Karteikarten lernen, Quiz machen, sich Themen erklären lassen.</p>
+ <nav id="nav">
+  <a href="#unterlagen" data-v="unterlagen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h10l6 6v10H4z"/><path d="M14 4v6h6"/></svg>Unterlagen</a>
+  <a href="#karten" data-v="karten"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="15" height="12" rx="2"/><path d="M7 3h13a1 1 0 0 1 1 1v11"/></svg>Karteikarten</a>
+  <a href="#quiz" data-v="quiz"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01"/></svg>Quiz</a>
+  <a href="#erklaeren" data-v="erklaeren"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v11H9l-5 4z"/></svg>Erklären</a>
+  <a href="#einstellungen" data-v="einstellungen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Mehr</a>
+ </nav>
+</header>
+<main>
+ <div id="status" class="note" hidden></div>
+ <section class="view" id="v-unterlagen">
+  <div class="drop" id="drop" tabindex="0" role="button" aria-label="Dateien hochladen">
+   <svg viewBox="0 0 120 170" aria-hidden="true"><defs><linearGradient id="vg" x1="0" x2="1"><stop offset="0" stop-color="#ff8a6e"/><stop offset="1" stop-color="#ff6b4a"/></linearGradient></defs><g id="spine"></g></svg>
+   <div><h2>Unterlagen hier ablegen</h2>
+    <p style="margin:0 0 12px">PDF, PowerPoint (.pptx), Word (.docx), Text oder Fotos von Mitschriften. Antippen zum Auswählen, oder Dateien hierher ziehen.</p>
+    <div class="row" onclick="event.stopPropagation()"><div style="flex:1 1 200px"><label for="fachIn">Fach oder Thema</label><input id="fachIn" list="fachList" placeholder="z. B. Anatomie"></div></div>
+    <datalist id="fachList"></datalist>
+   </div>
+  </div>
+  <input type="file" id="fileIn" multiple hidden accept=".pdf,.pptx,.docx,.txt,.md,.csv,image/*">
+  <div id="upProg" hidden style="margin-top:14px"><p class="mute" id="upTxt"></p><div class="prog"><i id="upBar"></i></div></div>
+  <details style="margin-top:14px"><summary class="mute" style="cursor:pointer;min-height:44px;display:flex;align-items:center">Oder Text direkt einfügen</summary>
+   <div class="card" style="margin-top:8px"><label for="pasteName">Titel</label><input id="pasteName" placeholder="z. B. Mitschrift Schulter"><label for="pasteTxt" style="margin-top:10px">Text</label><textarea id="pasteTxt"></textarea><button id="pasteBtn" style="margin-top:10px">Als Unterlage speichern</button></div>
+  </details>
+  <h2 style="margin-top:28px">Meine Unterlagen</h2>
+  <p class="mute">Häkchen setzen = dieser Stoff wird für Karteikarten, Quiz und Erklärungen benutzt.</p>
+  <div id="matList"></div>
+ </section>
+
+ <section class="view" id="v-karten"><div id="kartenBox"></div></section>
+
+ <section class="view" id="v-quiz"><div id="quizBox"></div></section>
+
+ <section class="view" id="v-erklaeren">
+  <h2>Lass dir etwas erklären</h2>
+  <div class="src"></div>
+  <div class="chips" id="quick" style="margin:14px 0"></div>
+  <div id="chat"></div>
+  <form id="askF" class="row" style="margin-top:12px"><textarea id="askIn" style="flex:1 1 260px;min-height:56px" placeholder="Frage stellen, oder Thema für eine Grafik eingeben"></textarea><button id="askBtn">Fragen</button></form>
+  <p class="mute small">Die KI kann sich irren. Im Zweifel mit den Unterlagen oder der Lehrkraft abgleichen.</p>
+ </section>
+<section class="view" id="v-einstellungen">
+  <h2>Einstellungen</h2>
+  <div class="grid">
+   <div class="card"><h3>KI-Modus</h3>
+    <p class="mute" id="aiState" style="margin-top:0"></p>
+    <label class="aim"><input type="radio" name="aim" value="local"><span><b>App-eigene KI</b> (empfohlen). Läuft direkt auf deinem Gerät: kostenlos, ohne Konto, ohne Limit, deine Unterlagen verlassen das Gerät nicht. Wird einmalig heruntergeladen.</span></label>
+    <div id="lmBox" class="sub"><label for="lmSel">Größe der KI</label><select id="lmSel"></select>
+     <button id="lmGo" style="margin-top:10px;width:100%">KI herunterladen und starten</button>
+     <div id="lmProgW" hidden style="margin-top:10px"><div class="prog"><i id="lmBar"></i></div><p class="mute small" id="lmInfo"></p></div>
+     <p class="mute small">Am besten im WLAN. Braucht Chrome, Edge oder Safari (ab iOS 26) auf einem aktuellen Gerät. Kleine KIs machen öfter Fehler, also im Zweifel mit den Unterlagen abgleichen.</p></div>
+    <label class="aim"><input type="radio" name="aim" value="none"><span><b>Ohne KI</b>. Karten, Lernzettel, Quiz und Suche nach festen Regeln. Funktioniert sofort auf jedem Gerät, ist aber einfacher.</span></label>
+    <label class="aim"><input type="radio" name="aim" value="gemini"><span><b>Google Gemini</b> (optional, am stärksten). Kann auch Fotos lesen und beschriftete Grafiken zeichnen. Braucht einen kostenlosen Schlüssel von Google und hat Tageslimits.</span></label>
+    <div id="gemBox" class="sub">
+    <ol class="steps"><li><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> öffnen und mit einem Google-Konto anmelden.</li><li>„API-Schlüssel erstellen“ (Create API key) antippen.</li><li>Schlüssel kopieren und hier einfügen.</li></ol>
+    <label for="keyIn">Gemini-Schlüssel</label><input id="keyIn" type="password" autocomplete="off" placeholder="AIza…">
+    <div class="row" style="margin-top:10px"><button id="keySave">Speichern und testen</button><button class="ghost" id="keyDel">Schlüssel entfernen</button></div>
+    <p class="mute small">Der Schlüssel bleibt nur auf diesem Gerät. Google darf Eingaben der kostenlosen Stufe zur Verbesserung nutzen. Lade daher keine Patientendaten hoch.</p></div></div>
+   <div class="card"><h3>Als App installieren</h3>
+    <p style="margin-top:0"><b>iPhone/iPad:</b> In Safari unten auf Teilen tippen, dann „Zum Home-Bildschirm“.</p>
+    <p><b>Android:</b> In Chrome oben rechts das Menü öffnen, dann „App installieren“ oder „Zum Startbildschirm hinzufügen“.</p>
+    <p><b>PC/Mac:</b> In Chrome oder Edge rechts in der Adresszeile auf das Installieren-Symbol klicken.</p>
+    <button id="instBtn" hidden>Jetzt installieren</button></div>
+   <div class="card"><h3>Meine Daten</h3>
+    <p style="margin-top:0">Unterlagen, Karten und Lernstand liegen nur auf diesem Gerät, nicht in einer Cloud. Mit einer Sicherung kannst du sie auf ein anderes Gerät mitnehmen oder vor dem Löschen bewahren.</p>
+    <div class="row"><button id="bkOut">Sicherung herunterladen</button><button class="sec" id="bkIn">Sicherung laden</button></div><input type="file" id="bkFile" hidden accept=".json,application/json">
+    <p class="mute small" id="bkInfo"></p></div>
+  </div>
+ </section>
+</main>
+
+<dialog id="dlg"></dialog>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const DAY=864e5,INT=[0,1,2,4,8,16];
+const CHUNK=150000;
+const S={mats:[],decks:[],text:{},sel:new Set(),store:null,ai:null,chat:[],deck:null,study:null,quiz:null,busy:false};
+try{S.sel=new Set(JSON.parse(localStorage.getItem('pl_sel')||'[]'))}catch(e){}
+const saveSel=()=>{try{localStorage.setItem('pl_sel',JSON.stringify([...S.sel]))}catch(e){}};
+
+// Wirbelsäule zeichnen
+$('#spine').innerHTML=Array.from({length:8},(_,i)=>{const w=44+i*4,x=60-w/2,y=8+i*20;return `<rect x="${x}" y="${y}" width="${w}" height="15" rx="7" fill="url(#vg)"/><rect x="${x+6}" y="${y+2}" width="${w-12}" height="4" rx="2" fill="#fff" opacity=".35"/>`}).join('')+`<path d="M60 4v164" stroke="#0f4c5c" stroke-width="3" opacity=".25"/>`;
+
+function status(t){const s=$('#status');s.hidden=!t;s.textContent=t||''}
+
+// ---------- Speicher ----------
+function mkLocal(){const k=c=>'pl_'+c;const rd=c=>{try{return JSON.parse(localStorage.getItem(k(c))||'{}')}catch(e){return{}}};
+ return{kind:'local',async list(c){return Object.values(rd(c))},async get(c,id){return rd(c)[id]||null},
+ async set(c,id,v){const o=rd(c);o[id]={...v,id};try{localStorage.setItem(k(c),JSON.stringify(o))}catch(e){throw new Error('Browser-Speicher ist voll.')}},
+ async del(c,id){const o=rd(c);delete o[id];localStorage.setItem(k(c),JSON.stringify(o))}}}
+const pend={};
+function saveDeck(d){clearTimeout(pend[d.id]);pend[d.id]=setTimeout(()=>S.store.set('decks',d.id,d).catch(e=>status('Speichern fehlgeschlagen: '+e.message)),700)}
+
+function mkIdb(){return new Promise((res,rej)=>{const r=indexedDB.open('physio-lernraum',1);
+ r.onupgradeneeded=()=>{for(const c of['mats','chunks','decks'])r.result.createObjectStore(c,{keyPath:'id'})};r.onerror=()=>rej(r.error);
+ r.onsuccess=()=>{const db=r.result;const tx=(c,m,fn)=>new Promise((ok,no)=>{const t=db.transaction(c,m);const q=fn(t.objectStore(c));t.oncomplete=()=>ok(q.result);t.onerror=()=>no(t.error||new Error('Speicherfehler'))});
+  res({kind:'idb',list:c=>tx(c,'readonly',st=>st.getAll()),get:async(c,id)=>(await tx(c,'readonly',st=>st.get(id)))||null,set:(c,id,v)=>tx(c,'readwrite',st=>st.put(JSON.parse(JSON.stringify({...v,id})))),del:(c,id)=>tx(c,'readwrite',st=>st.delete(id))})}})}
+async function init(){
+ try{S.store=await mkIdb()}catch(e){S.store=mkLocal();status('Dieser Browser erlaubt keinen großen Speicher. Bitte die App nicht im privaten Modus öffnen.')}
+ try{navigator.storage?.persist?.()}catch(e){}
+ setupAI();load();
+}
+async function load(){
+ try{S.mats=(await S.store.list('mats')).sort((a,b)=>b.created-a.created);S.decks=(await S.store.list('decks')).sort((a,b)=>b.created-a.created)}catch(e){status('Laden fehlgeschlagen: '+e.message)}
+ for(const id of [...S.sel])if(!S.mats.some(m=>m.id===id))S.sel.delete(id);
+ if(!location.hash)location.hash=S.mats.length?'karten':'unterlagen';
+ renderAll();
+}
+async function matText(m){if(S.text[m.id])return S.text[m.id];let t='';for(let n=0;n<(m.parts||1);n++){const c=await S.store.get('chunks',m.id+'_'+n);t+=c?c.text:''}return S.text[m.id]=t}
+
+// ---------- Text aus Dateien ----------
+const libs={};
+const lib=src=>libs[src]??=new Promise((r,j)=>{const s=document.createElement('script');s.src=src;s.onload=r;s.onerror=()=>j(new Error('Hilfsbibliothek konnte nicht geladen werden'));document.head.appendChild(s)});
+const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',PDFW='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',JSZIP='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+const paras=(xml,p,t)=>{const d=new DOMParser().parseFromString(xml,'application/xml');return[...d.getElementsByTagName(p)].map(e=>[...e.getElementsByTagName(t)].map(x=>x.textContent).join('')).filter(s=>s.trim()).join('\n')};
+const num=s=>+(s.match(/(\d+)\.xml/)||[0,0])[1];
+async function canAiImg(){try{return !!(S.ai&&(await S.ai.limits?.())?.images)}catch(e){return false}}
+async function shrink(blob){try{const b=await createImageBitmap(blob);const k=Math.min(1,1600/Math.max(b.width,b.height));const c=document.createElement('canvas');c.width=b.width*k;c.height=b.height*k;c.getContext('2d').drawImage(b,0,0,c.width,c.height);return await new Promise(r=>c.toBlob(r,'image/jpeg',.85))}catch(e){return blob}}
+async function ocr(blob){const r=await S.ai('Schreibe den gesamten Text auf diesem Bild (Folie, Mitschrift oder Buchseite aus der Physiotherapie-Ausbildung) vollständig auf Deutsch ab. Beschreibe Abbildungen kurz in [eckigen Klammern]. Gib nur den Inhalt aus, keinen Kommentar.',{images:[await shrink(blob)],modelTier:'quick'});return r.text}
+async function pdfText(f,prog){await lib(PDFJS);const P=window.pdfjsLib;P.GlobalWorkerOptions.workerSrc=PDFW;
+ const doc=await P.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise;const out=[];
+ for(let i=1;i<=doc.numPages;i++){const tc=await(await doc.getPage(i)).getTextContent();out.push('[Seite '+i+']\n'+tc.items.map(x=>x.str+(x.hasEOL?'\n':' ')).join(''));prog(i/doc.numPages)}
+ let t=out.join('\n\n');
+ if(t.replace(/\[Seite \d+\]|\s/g,'').length<doc.numPages*40&&await canAiImg()){ // eingescannt
+  const n=Math.min(doc.numPages,20),o2=[];
+  for(let i=1;i<=n;i++){status('Gescannte PDF: lese Seite '+i+' von '+n+' mit KI …');const pg=await doc.getPage(i);const v=pg.getViewport({scale:1.6});const c=document.createElement('canvas');c.width=v.width;c.height=v.height;await pg.render({canvasContext:c.getContext('2d'),viewport:v}).promise;const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));o2.push('[Seite '+i+']\n'+await ocr(b));prog(i/n)}
+  status('');t=o2.join('\n\n')}
+ return t}
+async function pptxText(f){await lib(JSZIP);const z=await JSZip.loadAsync(f);
+ const sl=Object.keys(z.files).filter(n=>/^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a,b)=>num(a)-num(b));const out=[];
+ for(const[i,n]of sl.entries()){let s='[Folie '+(i+1)+']\n'+paras(await z.file(n).async('string'),'a:p','a:t');
+  const rel=z.file('ppt/slides/_rels/slide'+num(n)+'.xml.rels');if(rel){const m=(await rel.async('string')).match(/Target="\.\.\/notesSlides\/(notesSlide\d+\.xml)"/);const nf=m&&z.file('ppt/notesSlides/'+m[1]);if(nf){const nt=paras(await nf.async('string'),'a:p','a:t').replace(/^\d+$/gm,'').trim();if(nt)s+='\nNotizen: '+nt}}
+  out.push(s)}return out.join('\n\n')}
+async function docxText(f){await lib(JSZIP);const z=await JSZip.loadAsync(f);return paras(await z.file('word/document.xml').async('string'),'w:p','w:t')}
+async function extract(f,prog){const n=f.name.toLowerCase();
+ if(/\.(txt|md|csv|tsv)$/.test(n))return f.text();
+ if(n.endsWith('.pdf'))return pdfText(f,prog);
+ if(n.endsWith('.pptx'))return pptxText(f);
+ if(n.endsWith('.docx'))return docxText(f);
+ if(/\.(ppt|doc|key|pages)$/.test(n))throw new Error(f.name+': bitte als .pptx, .docx oder PDF speichern und neu hochladen.');
+ if(f.type.startsWith('image/')){if(!await canAiImg())throw new Error(f.name+': Fotos lesen braucht die KI. Bitte zuerst unter „Mehr“ einrichten.');return ocr(f)}
+ throw new Error(f.name+': Dateityp wird nicht unterstützt.')}
+
+async function addMat(name,fach,text,kind){const id=uid(),parts=Math.max(1,Math.ceil(text.length/CHUNK));
+ for(let n=0;n<parts;n++)await S.store.set('chunks',id+'_'+n,{mat:id,n,text:text.slice(n*CHUNK,(n+1)*CHUNK)});
+ const m={id,name,fach:fach||'Allgemein',chars:text.length,parts,kind,created:Date.now()};await S.store.set('mats',id,m);S.text[id]=text;S.mats.unshift(m);S.sel.add(id);saveSel()}
+async function upload(files){if(!files.length)return;const fach=$('#fachIn').value.trim();$('#upProg').hidden=false;const errs=[];
+ for(const[i,f]of[...files].entries()){$('#upTxt').textContent=`Lese ${f.name} (${i+1} von ${files.length}) …`;$('#upBar').style.width='0';
+  try{const t=(await extract(f,p=>$('#upBar').style.width=(p*100)+'%')).trim();if(t.length<20)throw new Error(f.name+': kein Text gefunden.');$('#upBar').style.width='100%';await addMat(f.name.replace(/\.[^.]+$/,''),fach,t,f.name.split('.').pop().toLowerCase());renderMats()}
+  catch(e){errs.push(e.message)}}
+ $('#upProg').hidden=true;status(errs.join(' '));renderAll()}
+
+// ---------- KI (Google Gemini, eigener Schlüssel) ----------
+const GAPI='https://generativelanguage.googleapis.com/v1beta/';
+const lsGet=k=>{try{return localStorage.getItem(k)||''}catch(e){return''}},lsSet=(k,v)=>{try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(e){}};
+const b64=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(String(f.result).split(',')[1]);f.readAsDataURL(b)});
+const partsText=j=>(j.candidates?.[0]?.content?.parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join('');
+async function gErr(r){let m='';try{m=(await r.json()).error?.message||''}catch(e){}
+ const e=new Error(r.status===429?'Das Limit der kostenlosen KI ist gerade erreicht. Bitte in ein paar Minuten (oder morgen) nochmal versuchen.':(r.status===400||r.status===403)&&/key/i.test(m)?'Der KI-Schlüssel ist ungültig. Bitte unter „Mehr“ prüfen.':'KI-Fehler: '+(m||r.status));e.code=r.status===429?'rate_limited':'';return e}
+function mkGemini(key,model){const f=async(input,opts={})=>{
+  const msgs=typeof input==='string'?[{role:'user',content:input}]:input;
+  const contents=msgs.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}));
+  for(const b of opts.images||[])contents[contents.length-1].parts.push({inline_data:{mime_type:b.type||'image/jpeg',data:await b64(b)}});
+  const body={contents,generationConfig:{temperature:.4,...(opts.json?{responseMimeType:'application/json'}:{})}};
+  const st=!!opts.onText;let r;
+  try{r=await fetch(GAPI+'models/'+model+':'+(st?'streamGenerateContent?alt=sse':'generateContent'),{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify(body)})}catch(e){throw new Error('Keine Internetverbindung. Die KI braucht Internet, Karten lernen geht auch offline.')}
+  if(!r.ok)throw await gErr(r);
+  if(!st)return{text:partsText(await r.json())};
+  const rd=r.body.getReader(),dec=new TextDecoder();let buf='',text='';
+  for(;;){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
+   while((i=buf.indexOf('\n'))>=0){const l=buf.slice(0,i).trim();buf=buf.slice(i+1);if(l.startsWith('data:')){try{text+=partsText(JSON.parse(l.slice(5)));opts.onText({text})}catch(e){}}}}
+  return{text}};
+ f.limits=async()=>({images:true});f.ctx=60000;f.kind='gemini';return f}
+async function pickModel(key){const r=await fetch(GAPI+'models?pageSize=200',{headers:{'x-goog-api-key':key}}).catch(()=>{throw new Error('Keine Internetverbindung.')});if(!r.ok)throw await gErr(r);
+ const ok=((await r.json()).models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace('models/',''));
+ const ver=n=>+(n.match(/gemini-([\d.]+)/)||[0,0])[1]||0;
+ const fl=ok.filter(n=>/^gemini-[\d.]+-flash$/.test(n)).sort((a,b)=>ver(b)-ver(a));
+ return[...fl,...ok.filter(n=>n==='gemini-flash-latest')]}
+// ---------- App-eigene KI (WebLLM, läuft im Browser über WebGPU) ----------
+const WL='https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm';
+const LM={klein:{id:'Qwen3-0.6B-q4f16_1-MLC',l:'Klein: ca. 0,5 GB, für ältere Handys, einfachste Qualität'},mittel:{id:'Qwen3-1.7B-q4f16_1-MLC',l:'Mittel: ca. 1 GB, für die meisten Handys (empfohlen)'},gross:{id:'Qwen3-4B-q4f16_1-MLC',l:'Groß: ca. 2,3 GB, für Laptop/PC, beste Qualität'}};
+const hasGPU=!!navigator.gpu;
+let eng=null,engId='',engP=null;
+function lmProg(p){$('#lmProgW').hidden=false;$('#lmBar').style.width=Math.round((p.progress||0)*100)+'%';$('#lmInfo').textContent=(p.progress<1?'Lade KI … '+Math.round((p.progress||0)*100)+' %':'KI bereit.')+(p.text?' ('+String(p.text).slice(0,90)+')':'');if(p.progress<1)status('Die App-eigene KI wird geladen: '+Math.round((p.progress||0)*100)+' %. Beim ersten Mal dauert das ein paar Minuten.');else status('')}
+async function engine(){const id=LM[lsGet('pl_lm')||'mittel'].id;if(eng&&engId===id)return eng;if(engP&&engId===id)return engP;
+ if(!hasGPU)throw new Error('Dieser Browser kann die App-eigene KI nicht ausführen (WebGPU fehlt). Nutze ein aktuelles Chrome, Edge oder Safari, oder unter „Mehr“ den Modus „Ohne KI“.');
+ engId=id;engP=(async()=>{const w=await import(WL);if(eng){try{await eng.unload()}catch(e){}eng=null}eng=await w.CreateMLCEngine(id,{initProgressCallback:lmProg});return eng})();
+ try{const e=await engP;status('');return e}catch(e){engP=null;engId='';throw new Error('Die App-eigene KI konnte nicht starten ('+(e.message||e)+'). Tipp: unter „Mehr“ eine kleinere KI wählen.')}}
+const clean=t=>String(t||'').replace(/<think>[\s\S]*?(<\/think>|$)/g,'').trim();
+function mkLM(){const f=async(input,opts={})=>{const e=await engine();
+  const msgs=[{role:'system',content:'/no_think Du bist ein Lernassistent für die Physiotherapie-Ausbildung und antwortest immer auf Deutsch.'},...(typeof input==='string'?[{role:'user',content:input}]:input.map(m=>({role:m.role,content:m.content})))];
+  const req={messages:msgs,temperature:.3,max_tokens:opts.max||1400,extra_body:{enable_thinking:false}};
+  if(opts.onText){const it=await e.chat.completions.create({...req,stream:true});let t='';for await(const c of it){t+=c.choices?.[0]?.delta?.content||'';opts.onText({text:clean(t)})}return{text:clean(t)}}
+  let r;try{r=await e.chat.completions.create(opts.json?{...req,response_format:{type:'json_object'}}:req)}catch(err){if(!opts.json)throw err;r=await e.chat.completions.create(req)}
+  return{text:clean(r.choices[0].message.content)}};
+ f.limits=async()=>({images:false});f.ctx=5000;f.kind='local';return f}
+function aiMode(){return lsGet('pl_ai')||(hasGPU?'local':'none')}
+function setupAI(){const mode=aiMode(),k=lsGet('pl_key'),m=lsGet('pl_model');
+ S.ai=mode==='gemini'&&k&&m?mkGemini(k,m):mode==='local'&&hasGPU&&lsGet('pl_lm_ok')?mkLM():null;
+ document.querySelectorAll('[name=aim]').forEach(r=>r.checked=r.value===mode);$('#lmBox').hidden=mode!=='local';$('#gemBox').hidden=mode!=='gemini';
+ $('#lmSel').innerHTML=Object.entries(LM).map(([k2,v])=>`<option value="${k2}" ${(lsGet('pl_lm')||'mittel')===k2?'selected':''}>${esc(v.l)}</option>`).join('');
+ $('#lmGo').textContent=lsGet('pl_lm_ok')?'KI testen':'KI herunterladen und starten';
+ renderAll()}
+function aiLabel(){const mode=aiMode();if(mode==='none')return'Modus: Ohne KI (feste Regeln).';if(mode==='local')return!hasGPU?'Dieser Browser kann die App-eigene KI nicht ausführen. Bitte „Ohne KI“ oder Gemini wählen.':lsGet('pl_lm_ok')?'App-eigene KI eingerichtet ✓ ('+LM[lsGet('pl_lm')||'mittel'].l.split(':')[0]+')':'App-eigene KI noch nicht heruntergeladen.';return S.ai?'Gemini eingerichtet ✓ ('+lsGet('pl_model')+')':'Gemini: noch kein Schlüssel.'}
+document.querySelectorAll('[name=aim]').forEach(r=>r.onchange=()=>{lsSet('pl_ai',r.value);setupAI()});
+$('#lmSel').onchange=()=>{lsSet('pl_lm',$('#lmSel').value);lsSet('pl_lm_ok','');setupAI()};
+$('#lmGo').onclick=e=>busy(e.target,'Lädt …',async()=>{lsSet('pl_lm',$('#lmSel').value);const f=mkLM();const r=await f('Antworte nur mit dem Wort: Bereit');if(!r.text)throw new Error('Die KI hat nicht geantwortet.');lsSet('pl_lm_ok','1');setupAI();status('Die App-eigene KI ist bereit. Ab jetzt startet sie aus dem Speicher des Geräts.')});
+$('#keySave').onclick=e=>busy(e.target,'Teste …',async()=>{const k=$('#keyIn').value.trim()||lsGet('pl_key');if(!k)throw new Error('Bitte einen Schlüssel einfügen.');
+ const cands=await pickModel(k);let last;for(const m of cands.slice(0,4)){try{await mkGemini(k,m)('Antworte nur mit: OK');lsSet('pl_key',k);lsSet('pl_model',m);$('#keyIn').value='';lsSet('pl_ai','gemini');status('Gemini eingerichtet. Los geht’s!');return setupAI()}catch(err){last=err}}
+ throw last||new Error('Kein passendes KI-Modell gefunden.')});
+$('#keyDel').onclick=()=>{lsSet('pl_key','');lsSet('pl_model','');setupAI()};
+
+// ---------- Sicherung ----------
+function dl(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
+$('#bkOut').onclick=async()=>{const o={app:'physio-lernraum',v:1,at:Date.now()};for(const c of['mats','chunks','decks'])o[c]=await S.store.list(c);dl('physio-lernraum-sicherung-'+new Date().toLocaleDateString('de-DE').replace(/\./g,'-')+'.json',JSON.stringify(o),'application/json')};
+$('#bkIn').onclick=()=>$('#bkFile').click();
+$('#bkFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const o=JSON.parse(await f.text());if(o.app!=='physio-lernraum')throw 0;let n=0;for(const c of['mats','chunks','decks'])for(const v of o[c]||[]){if(v&&v.id){await S.store.set(c,v.id,v);n++}}
+ $('#bkInfo').textContent='Sicherung geladen: '+(o.mats||[]).length+' Unterlagen, '+(o.decks||[]).length+' Stapel.';S.text={};load()}catch(err){$('#bkInfo').textContent='Das ist keine gültige Sicherungsdatei.'}};
+let instEv=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();instEv=e;$('#instBtn').hidden=false});
+$('#instBtn').onclick=async()=>{if(instEv){instEv.prompt();instEv=null;$('#instBtn').hidden=true}};
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+// ---------- KI-Helfer ----------
+const NOAI='Die KI ist noch nicht eingerichtet. Tippe unten auf „Mehr“ und lade die App-eigene KI herunter, oder nutze die Funktionen ohne KI.';
+async function ask(prompt,opts={}){if(!S.ai)throw new Error(NOAI);return S.ai(prompt,opts)}
+async function askJSON(prompt){const r=await ask(prompt,{json:true});const t=r.text,a=t.search(/[\[{]/),b=Math.max(t.lastIndexOf(']'),t.lastIndexOf('}'));if(a<0)throw new Error('Die KI hat kein passendes Ergebnis geliefert. Bitte nochmal versuchen.');let v=JSON.parse(t.slice(a,b+1));if(v&&!Array.isArray(v)&&!('punkte' in v)){const arr=Object.values(v).find(Array.isArray);if(arr)v=arr}return v}
+async function context(topic,max=S.ai?.ctx||60000){const parts=[];for(const id of S.sel){const m=S.mats.find(x=>x.id===id);if(m)parts.push({name:m.name,t:await matText(m)})}
+ if(!parts.length)return'';const tot=parts.reduce((s,p)=>s+p.t.length,0);
+ if(tot<=max)return parts.map(p=>'### '+p.name+'\n'+p.t).join('\n\n');
+ const ws=(topic||'').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>3),pcs=[];
+ parts.forEach((p,pi)=>{for(let i=0;i<p.t.length;i+=2500)pcs.push({pi,i,t:p.t.slice(i,i+2500)})});
+ pcs.forEach(x=>{const l=x.t.toLowerCase();x.s=ws.reduce((s,w)=>s+l.split(w).length-1,0)+Math.random()});
+ const pick=pcs.sort((a,b)=>b.s-a.s).slice(0,Math.floor(max/2500)).sort((a,b)=>a.pi-b.pi||a.i-b.i);
+ return pick.map(x=>'### '+parts[x.pi].name+' (Ausschnitt)\n'+x.t).join('\n\n')}
+const ROLE='Du unterstützt Auszubildende an einer Berufsfachschule für Physiotherapie in Deutschland beim Lernen. Antworte auf Deutsch, fachlich korrekt (deutsche und lateinische Fachbegriffe), verständlich.';
+
+async function gen(topic,n,mk,btn){if(!S.ai)throw new Error(NOAI);const big=S.ai.ctx>=20000,per=big?n:4,out=[];let fails=0;
+ for(let r=0;out.length<n&&r<Math.ceil(n/per)+3;r++){if(!big)btn.textContent=`KI arbeitet … ${out.length} von ${n}`;
+  const ctx=await context(topic);if(!ctx)throw new Error('Bitte erst Stoff auswählen.');
+  try{const a=await askJSON(mk(Math.min(per,n-out.length),ctx));if(Array.isArray(a))for(const x of a)if(x&&x.q&&!out.some(o=>o.q===x.q))out.push(x)}catch(e){if(big||++fails>2)throw e}}
+ if(!out.length)throw new Error('Die KI hat nichts Brauchbares geliefert. Bitte nochmal versuchen oder „Ohne KI“ nutzen.');return out.slice(0,n)}
+
+// ---------- Ohne KI: feste Regeln ----------
+const STOP=new Set('aber alle also auch auf aus bei beim bis bzw dabei damit dann dass dem den denen der des die dies diese diesem diesen dieser dieses doch durch eine einem einen einer eines etwa für gegen hat haben hier ihre immer ist jede jedem jeden jeder jedoch kann können kein keine mehr mit nach nicht noch nur oder ohne sehr sein seine sich sie sind sodass sowie über unter vom von vor wird werden wie wenn zum zur zwischen ganz meist viel viele dabei sowohl beide beiden folie seite notizen'.split(' '));
+const WRE=/[\p{L}][\p{L}\-]{3,}/gu;
+const sents=t=>t.replace(/\[(Seite|Folie) \d+\]/g,'\n').split(/(?<=[.!?])\s+(?=[A-ZÄÖÜ])|\n+/).map(x=>x.trim().replace(/^[•\-–*▪●◦·]\s*/,'')).filter(x=>x.length>=25&&x.length<=350);
+function tf(t){const f={};for(const w of t.toLowerCase().match(WRE)||[])if(!STOP.has(w))f[w]=(f[w]||0)+1;return f}
+const reEsc=x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+function ruleCards(text,n){const out=[],seen=new Set(),add=(q,a,k)=>{q=q.trim();a=a.trim();const key=q.toLowerCase();if(q.length<3||a.length<3||seen.has(key))return;seen.add(key);out.push({q,a,k})};
+ for(const s2 of sents(text)){const m=s2.match(/^(.{3,60}?)\s+(ist|sind|bezeichnet|nennt man|bedeutet|beschreibt|versteht man unter)\s+(.{12,})$/i);if(m&&!/^(es|das|dies|er|sie|man|hier|dabei|diese[rsm]?|dadurch|außerdem|wichtig)$/i.test(m[1].trim()))add(`Was ${/^sind$/i.test(m[2])?'sind':'ist'} ${m[1].replace(/^(Der|Die|Das|Ein|Eine)\s/,x=>x.toLowerCase())}?`,s2,0)}
+ for(const l of text.split('\n')){const m=l.trim().replace(/^[•\-–*▪●◦·]\s*/,'').match(/^([^:=]{2,45}?)\s*(?::|=| – | - )\s*(.{8,300})$/);if(m&&!/^(Notizen|Seite|Folie|Quelle|https?)/i.test(m[1]))add(m[1]+'?',m[2],1)}
+ for(const b of text.split(/\[Folie \d+\]\n?/).slice(1)){const ls=b.split('\n').map(x=>x.trim()).filter(x=>x&&!/^Notizen:/.test(x));if(ls.length<2||ls.length>10||ls[0].length>80||/^\d+$/.test(ls[0]))continue;add(ls[0]+': Was gehört dazu?',ls.slice(1).map(x=>'• '+x.replace(/^[•\-–*▪●◦·]\s*/,'')).join('\n'),2)}
+ const f=tf(text),top=Object.entries(f).filter(([w,c])=>c>=2&&w.length>=6).sort((a,b)=>b[1]-a[1]).slice(0,80).map(x=>x[0]);
+ for(const s2 of sents(text)){if(out.length>=n*2)break;for(const w of top){const re=new RegExp('(?<![\\p{L}])'+reEsc(w)+'(?![\\p{L}])','iu'),m=s2.match(re);if(m&&/^\p{Lu}/u.test(m[0])&&m.index>0){add('Lückentext: '+s2.replace(re,'_____'),m[0],3);break}}}
+ return out.sort((a,b)=>a.k-b.k).slice(0,n)}
+async function selText(){let t='';for(const id of S.sel){const m=S.mats.find(x=>x.id===id);if(m)t+='\n\n'+await matText(m)}return t}
+function ruleSummary(name,text,k=12){const ss=sents(text),f=tf(text);const titles=[...text.matchAll(/\[Folie \d+\]\n([^\n]{3,80})/g)].map(m=>m[1].trim()).filter((v,i,a)=>a.indexOf(v)===i&&v.length<=60&&!/[.!?]$/.test(v));
+ const sc=ss.map((x,i)=>{const ws=(x.toLowerCase().match(WRE)||[]).filter(w=>!STOP.has(w));return{i,x,v:ws.reduce((a,w)=>a+Math.log(1+(f[w]||0)),0)/Math.sqrt(ws.length+1)}});
+ const pick=sc.sort((a,b)=>b.v-a.v).slice(0,k).sort((a,b)=>a.i-b.i);
+ return 'Lernzettel: '+name+(titles.length?'\n\nThemen: '+titles.slice(0,15).join(' · '):'')+'\n\nWichtigste Sätze:\n'+pick.map(x=>'• '+x.x).join('\n')}
+async function lookup(q){const ws=(q.toLowerCase().match(WRE)||[]).filter(w=>!STOP.has(w)).map(w=>w.slice(0,Math.max(4,w.length-2)));const ps=[];
+ for(const id of S.sel){const m=S.mats.find(x=>x.id===id);if(!m)continue;const t=await matText(m);let loc='';for(const b of t.split(/\n(?=\[(?:Folie|Seite) \d+\])|\n\s*\n/)){const mm=b.match(/^\[((?:Folie|Seite) \d+)\]/);if(mm)loc=mm[1];if(b.trim().length>20)ps.push({name:m.name,loc,b:b.replace(/^\[(?:Folie|Seite) \d+\]\n?/,'').trim().slice(0,900)})}}
+ const df=w=>ps.filter(p=>p.b.toLowerCase().includes(w)).length;const idf={};ws.forEach(w=>idf[w]=Math.log(1+ps.length/(1+df(w))));
+ ps.forEach(p=>{const l=p.b.toLowerCase();p.s=ws.reduce((a,w)=>a+(l.split(w).length-1)*idf[w],0)/Math.sqrt(1+l.length/400)});
+ const top=ps.filter(p=>p.s>0).sort((a,b)=>b.s-a.s).slice(0,3);
+ return top.length?'Das steht dazu in deinen Unterlagen:\n\n'+top.map(p=>`„${p.name}“${p.loc?', '+p.loc:''}:\n${p.b}`).join('\n\n———\n\n')+'\n\n(Ohne KI wird nur gesucht, nicht erklärt. Für Erklärungen unter „Mehr“ die App-eigene KI einschalten.)':'Dazu habe ich in den ausgewählten Unterlagen nichts gefunden. Probier andere Stichwörter.'}
+const shuf=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+function mcFrom(cards,n){const pool=cards.filter(c=>c.a&&c.a.length<400);const kin=c=>c.k??(c.a.length<40?3:0);if(pool.length<4)throw new Error('Für ein Quiz ohne KI braucht es mindestens 4 Karten bzw. mehr Stoff.');
+ return shuf(pool).slice(0,n).map(c=>{const same=pool.filter(x=>x!==c&&x.a!==c.a&&kin(x)===kin(c)),others=shuf(same.length>=3?same:pool.filter(x=>x!==c&&x.a!==c.a)).slice(0,3).map(x=>x.a),opts=shuf([c.a,...others]);return{q:c.q,options:opts,correct:opts.indexOf(c.a),why:'Richtige Antwort: '+c.a}})}
+
+// ---------- Auswahl des Stoffs ----------
+function srcHTML(){if(!S.mats.length)return`<div class="note">Noch keine Unterlagen. <a href="#unterlagen">Lade zuerst etwas hoch.</a></div>`;
+ return`<p class="mute" style="margin:0 0 6px">Stoff: ${S.sel.size?S.sel.size+' ausgewählt':'nichts ausgewählt'}</p><div class="chips">${S.mats.map(m=>`<button class="chip${S.sel.has(m.id)?' on':''}" data-tog="${esc(m.id)}" aria-pressed="${S.sel.has(m.id)}">${esc(m.name)}</button>`).join('')}</div>`}
+function renderSrc(){document.querySelectorAll('.src').forEach(e=>e.innerHTML=srcHTML())}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-tog]');if(!b)return;const id=b.dataset.tog;S.sel.has(id)?S.sel.delete(id):S.sel.add(id);saveSel();renderSrc();renderMats()});
+
+// ---------- Unterlagen ----------
+function renderMats(){const by={};S.mats.forEach(m=>(by[m.fach]??=[]).push(m));
+ $('#fachList').innerHTML=['Anatomie','Physiologie','Krankheitslehre','Bewegungslehre','Trainingslehre','Physiotherapeutische Befundtechniken','KG Chirurgie/Orthopädie','KG Innere Medizin','KG Neurologie','Massage','Elektrotherapie','Psychologie','Berufskunde',...Object.keys(by)].filter((v,i,a)=>a.indexOf(v)===i).map(f=>`<option value="${esc(f)}">`).join('');
+ $('#matList').innerHTML=S.mats.length?Object.entries(by).map(([f,ms])=>`<div class="fach">${esc(f)}</div>`+ms.map(m=>`<div class="mat"><input type="checkbox" data-tog="${esc(m.id)}" ${S.sel.has(m.id)?'checked':''} aria-label="${esc(m.name)} auswählen"><div><b>${esc(m.name)}</b><span class="mute small">${esc((m.kind||'').toUpperCase())} · ${Math.round(m.chars/1000)||1}k Zeichen · ${new Date(m.created).toLocaleDateString('de-DE')}</span></div><div class="row"><button class="ghost" data-view="${esc(m.id)}">Ansehen</button><button class="ghost" data-del="${esc(m.id)}" aria-label="Löschen">Löschen</button></div></div>`).join('')).join('')
+ :`<div class="card"><p style="margin:0">Hier erscheinen deine Unterlagen. Fang mit einer Präsentation aus dem Unterricht an.</p></div>`}
+$('#matList').addEventListener('click',async e=>{const v=e.target.closest('[data-view]'),d=e.target.closest('[data-del]');
+ if(v){const m=S.mats.find(x=>x.id===v.dataset.view);dlg(`<h3>${esc(m.name)}</h3><div style="max-height:60vh;overflow:auto;white-space:pre-wrap;font-size:14px">${esc(await matText(m))}</div><div class="row" style="margin-top:12px"><button data-close>Schließen</button></div>`)}
+ if(d){const m=S.mats.find(x=>x.id===d.dataset.del);dlg(`<h3>„${esc(m.name)}“ löschen?</h3><p>Karteikarten, die daraus entstanden sind, bleiben erhalten.</p><div class="row"><button class="co" id="yes">Löschen</button><button class="sec" data-close>Abbrechen</button></div>`);
+  $('#yes').onclick=async()=>{closeDlg();for(let n=0;n<(m.parts||1);n++)await S.store.del('chunks',m.id+'_'+n).catch(()=>{});await S.store.del('mats',m.id);S.mats=S.mats.filter(x=>x!==m);S.sel.delete(m.id);saveSel();renderAll()}}});
+const drop=$('#drop'),fi=$('#fileIn');
+drop.onclick=()=>fi.click();drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();fi.click()}};
+fi.onchange=()=>{upload(fi.files);fi.value=''};
+['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('over')}));
+drop.addEventListener('drop',e=>upload(e.dataTransfer.files));
+$('#pasteBtn').onclick=async()=>{const t=$('#pasteTxt').value.trim();if(t.length<20)return status('Bitte etwas mehr Text einfügen.');await addMat($('#pasteName').value.trim()||'Eingefügter Text',$('#fachIn').value.trim(),t,'text');$('#pasteTxt').value='';$('#pasteName').value='';renderAll()};
+
+// ---------- Dialog ----------
+const D=$('#dlg');function dlg(h){D.innerHTML=h;D.showModal()}function closeDlg(){D.close()}
+D.addEventListener('click',e=>{if(e.target===D||e.target.closest('[data-close]'))closeDlg()});
+
+// ---------- Karteikarten ----------
+const due=d=>d.cards.filter(c=>(c.due||0)<=Date.now()).length;
+function renderKarten(){const B=$('#kartenBox');
+ if(S.study)return renderStudy();
+ if(S.deck)return renderDeck();
+ B.innerHTML=`<h2>Karteikarten</h2>
+ <div class="grid">
+  <div class="card"><h3>Aus Unterlagen erstellen</h3><div class="src"></div>
+   <div class="row" style="margin-top:12px"><div style="flex:2 1 180px"><label for="gTopic">Thema (optional)</label><input id="gTopic" placeholder="z. B. Rotatorenmanschette"></div><div style="flex:1 1 90px"><label for="gN">Anzahl</label><select id="gN"><option>10</option><option selected>20</option><option>30</option></select></div></div>
+   <div class="row" style="margin-top:12px"><button id="gen" style="flex:2 1 160px">Mit KI erstellen</button><button class="sec" id="genR" style="flex:1 1 140px">Ohne KI (sofort)</button></div>${S.ai?'':'<p class="mute small">Für „Mit KI“ zuerst unter <a href="#einstellungen">Mehr</a> die App-eigene KI laden.</p>'}</div>
+  <div class="card"><h3>Eigene Karten importieren</h3><p class="mute" style="margin-top:0">Eine Karte pro Zeile: <b>Frage ; Antwort</b> (Tab oder „ - “ geht auch, z. B. Export aus Anki oder Quizlet). Oder eine Datei mit Karten wählen, die KI erkennt sie dann.</p>
+   <textarea id="impTxt" placeholder="M. deltoideus Ursprung ; Clavicula, Acromion, Spina scapulae"></textarea>
+   <div class="row" style="margin-top:10px"><button id="imp">Importieren</button><button class="sec" id="impFile">Datei wählen</button></div><input type="file" id="impIn" hidden accept=".txt,.csv,.tsv,.pdf,.pptx,.docx,image/*"></div>
+ </div>
+ <h2 style="margin-top:28px">Meine Stapel</h2>
+ ${S.decks.length?`<div class="grid">${S.decks.map(d=>{const bx=[0,1,2,3,4,5].map(b=>d.cards.filter(c=>(c.box||0)===b).length),mx=Math.max(1,...bx);return`<div class="card"><h3>${esc(d.name)}</h3><p class="mute" style="margin:0 0 10px">${d.cards.length} Karten · <b style="color:var(--co)">${due(d)} fällig</b></p><div class="boxes" title="Lernfächer 0 bis 5">${bx.map(n=>`<i style="height:${n/mx*100}%"></i>`).join('')}</div><p class="mute small" style="margin:4px 0 12px">Lernfach 0 (neu) bis 5 (sitzt)</p><div class="row"><button data-study="${esc(d.id)}">Lernen</button><button class="sec" data-open="${esc(d.id)}">Karten ansehen</button></div></div>`}).join('')}</div>`:'<p class="mute">Noch keine Stapel.</p>'}`;
+ renderSrc()}
+function parseCards(t){const out=[];for(const l of t.split(/\r?\n/)){const m=l.split(/\t| ; |;| - | – /);if(m.length>=2&&m[0].trim()&&m.slice(1).join(' ').trim())out.push({q:m[0].trim(),a:m.slice(1).join('; ').trim()})}return out}
+function mkDeck(name,cards,src){const d={id:uid(),name,src:src||'',created:Date.now(),cards:cards.map(c=>({id:uid(),q:String(c.q||''),a:String(c.a||''),box:0,due:0}))};S.decks.unshift(d);saveDeck(d);return d}
+async function busy(btn,txt,fn){if(S.busy)return;S.busy=true;const o=btn.textContent;btn.disabled=true;btn.textContent=txt;try{await fn()}catch(e){status(e.message)}finally{S.busy=false;btn.disabled=false;btn.textContent=o}}
+$('#kartenBox').addEventListener('click',async e=>{const t=e.target;
+ const deckName=topic=>{const names=S.mats.filter(m=>S.sel.has(m.id)).map(m=>m.name);return[topic||names.slice(0,2).join(', ')+(names.length>2?' …':''),names.join(', ')]};
+ if(t.id==='gen')busy(t,'Erstelle Karten …',async()=>{const topic=$('#gTopic').value.trim(),n=+$('#gN').value;
+  const cards=await gen(topic,n,(k,ctx)=>`${ROLE}\nErstelle ${k} Karteikarten aus dem Unterrichtsmaterial unten.${topic?' Schwerpunkt: '+topic+'.':''}\nRegeln: Nur Inhalte aus dem Material. Eine Frage prüft genau einen Fakt oder Zusammenhang. Antwort knapp (höchstens 3 Sätze oder kurze Stichpunkte). Mische Definitionen, Ursprung/Ansatz/Funktion/Innervation (falls vorhanden), Zusammenhänge und Praxisbezug.\nGib NUR JSON zurück, genau in dieser Form: {"items":[{"q":"Frage","a":"Antwort"}]}\n\nMATERIAL:\n${ctx}`,t);
+  const[nm,src]=deckName(topic);status('');S.deck=mkDeck(nm,cards,src);renderKarten()});
+ if(t.id==='genR')busy(t,'Erstelle …',async()=>{const txt=await selText();if(!txt.trim())throw new Error('Bitte erst Stoff auswählen.');const n=+$('#gN').value,topic=$('#gTopic').value.trim();
+  let cards=ruleCards(txt,n*3);if(topic){const tl=topic.toLowerCase();const hit=cards.filter(c=>(c.q+c.a).toLowerCase().includes(tl));if(hit.length)cards=hit}cards=cards.slice(0,n);
+  if(!cards.length)throw new Error('Ohne KI konnten keine Karten erkannt werden. Mit der KI klappt es besser.');const[nm,src]=deckName(topic);status('');S.deck=mkDeck(nm+' (ohne KI)',cards,src);renderKarten()});
+ if(t.id==='imp'){const c=parseCards($('#impTxt').value);if(!c.length)return status('Keine Karten erkannt. Format: Frage ; Antwort');status('');S.deck=mkDeck('Importiert '+new Date().toLocaleDateString('de-DE'),c);renderKarten()}
+ if(t.id==='impFile')$('#impIn').click();
+ const st=t.closest('[data-study]');if(st)startStudy(S.decks.find(d=>d.id===st.dataset.study));
+ const op=t.closest('[data-open]');if(op){S.deck=S.decks.find(d=>d.id===op.dataset.open);renderKarten()}});
+$('#kartenBox').addEventListener('change',async e=>{if(e.target.id!=='impIn')return;const f=e.target.files[0];e.target.value='';if(!f)return;const btn=$('#impFile');
+ busy(btn,'Lese Datei …',async()=>{const txt=await extract(f,()=>{});let c=parseCards(txt);
+  if(c.length<3&&!S.ai)c=ruleCards(txt,60);else if(c.length<3){c=await askJSON(`${ROLE}\nDer folgende Text enthält bereits fertige Karteikarten (z. B. Begriff und Erklärung, Frage und Antwort). Erkenne sie und gib sie unverändert zurück. Erfinde keine neuen.\nGib NUR JSON zurück: {"items":[{"q":"Vorderseite","a":"Rückseite"}]}\n\nTEXT:\n${txt.slice(0,S.ai?.ctx||60000)}`)}
+  if(!c.length)throw new Error('In der Datei wurden keine Karten gefunden.');status('');S.deck=mkDeck(f.name.replace(/\.[^.]+$/,''),c);renderKarten()})});
+
+function renderDeck(){const d=S.deck;$('#kartenBox').innerHTML=`<button class="ghost" id="back">← Alle Stapel</button>
+ <div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(d.name)}</h2><div class="row"><button id="dStudy">Lernen</button><button class="sec" id="dAdd">Karte hinzufügen</button></div></div>
+ ${d.src?`<p class="mute">Aus: ${esc(d.src)}</p>`:''}
+ <div class="card" style="margin-top:14px">${d.cards.map(c=>`<div class="cardrow"><div><p><b>${esc(c.q)}</b></p><p class="mute">${esc(c.a)}</p></div><div class="row" style="align-self:start"><button class="ghost" data-ed="${esc(c.id)}">Bearbeiten</button></div></div>`).join('')||'<p class="mute">Keine Karten.</p>'}</div>
+ <div class="row" style="margin-top:16px"><button class="ghost" id="dRen">Stapel umbenennen</button><button class="ghost" id="dExp">Als Datei teilen</button><button class="ghost" id="dDel">Stapel löschen</button></div>`;
+ $('#back').onclick=()=>{S.deck=null;renderKarten()};$('#dStudy').onclick=()=>startStudy(d);
+ $('#dAdd').onclick=()=>editCard(d,null);
+ $('#dExp').onclick=()=>dl(d.name.replace(/[^\p{L}\p{N} _-]/gu,'')+'.txt',d.cards.map(c=>c.q.replace(/\s+/g,' ')+'\t'+c.a.replace(/\s+/g,' ')).join('\n'),'text/plain');
+ $('#dRen').onclick=()=>{dlg(`<h3>Stapel umbenennen</h3><input id="rn" value="${esc(d.name)}"><div class="row" style="margin-top:12px"><button id="ok">Speichern</button><button class="sec" data-close>Abbrechen</button></div>`);$('#ok').onclick=()=>{d.name=$('#rn').value.trim()||d.name;saveDeck(d);closeDlg();renderDeck()}};
+ $('#dDel').onclick=()=>{dlg(`<h3>Stapel „${esc(d.name)}“ löschen?</h3><p>Alle ${d.cards.length} Karten und der Lernstand gehen verloren.</p><div class="row"><button class="co" id="ok">Löschen</button><button class="sec" data-close>Abbrechen</button></div>`);$('#ok').onclick=async()=>{closeDlg();clearTimeout(pend[d.id]);await S.store.del('decks',d.id);S.decks=S.decks.filter(x=>x!==d);S.deck=null;renderKarten()}};
+ document.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>editCard(d,d.cards.find(c=>c.id===b.dataset.ed)))}
+function editCard(d,c){dlg(`<h3>${c?'Karte bearbeiten':'Neue Karte'}</h3><label for="eq">Vorderseite</label><textarea id="eq" style="min-height:70px">${esc(c?.q)}</textarea><label for="ea" style="margin-top:10px">Rückseite</label><textarea id="ea">${esc(c?.a)}</textarea><div class="row" style="margin-top:12px"><button id="ok">Speichern</button>${c?'<button class="sec" id="rm">Karte löschen</button>':''}<button class="ghost" data-close>Abbrechen</button></div>`);
+ $('#ok').onclick=()=>{const q=$('#eq').value.trim(),a=$('#ea').value.trim();if(!q||!a)return;if(c){c.q=q;c.a=a}else d.cards.push({id:uid(),q,a,box:0,due:0});saveDeck(d);closeDlg();S.study?renderStudy():renderDeck()};
+ if(c)$('#rm').onclick=()=>{d.cards=d.cards.filter(x=>x!==c);saveDeck(d);closeDlg();if(S.study){S.study.q=S.study.q.filter(x=>x!==c);renderStudy()}else renderDeck()}}
+
+function startStudy(d){let q=d.cards.filter(c=>(c.due||0)<=Date.now());const all=!q.length;if(all)q=[...d.cards];q.sort(()=>Math.random()-.5);S.study={d,q,flip:false,ok:0,n:0,all};location.hash='karten';renderKarten()}
+function renderStudy(){const s=S.study,B=$('#kartenBox'),c=s.q[0];
+ if(!c){B.innerHTML=`<div class="card" style="text-align:center;padding:40px"><h2>Geschafft!</h2><p>${s.ok} von ${s.n} Antworten saßen beim ersten Versuch.</p><p class="mute">Die Karten kommen wieder, wenn sie fällig sind: Gewusstes später, Unsicheres früher.</p><div class="row" style="justify-content:center"><button id="sEnd">Zurück zu den Stapeln</button></div></div>`;$('#sEnd').onclick=()=>{S.study=null;renderKarten()};return}
+ B.innerHTML=`<div class="row" style="justify-content:space-between"><button class="ghost" id="sEnd">← Beenden</button><span class="mute">${esc(s.d.name)} · noch ${s.q.length}${s.all?' (Wiederholung aller Karten)':''}</span></div>
+ <div class="flash" id="fc" role="button" tabindex="0" aria-label="Karte umdrehen"><div>${esc(c.q)}</div>${s.flip?`<div class="a">${esc(c.a)}</div>`:'<div class="mute small" style="margin-top:18px">Antippen zum Umdrehen</div>'}</div>
+ <div class="row" style="margin-top:22px;justify-content:center">${s.flip?`<button class="sec" id="no" style="flex:1 1 140px">Nochmal</button><button id="yes" style="flex:1 1 140px">Gewusst</button>`:`<button id="show" style="flex:1 1 280px">Antwort zeigen</button>`}</div>
+ <div class="row" style="justify-content:center;margin-top:8px"><button class="ghost" id="sExp">Erklär mir das</button><button class="ghost" id="sEd">Karte bearbeiten</button></div>`;
+ const flip=()=>{s.flip=!s.flip;renderStudy()};$('#fc').onclick=flip;if(!s.flip)$('#show').onclick=flip;
+ $('#sEnd').onclick=()=>{S.study=null;renderKarten()};$('#sEd').onclick=()=>editCard(s.d,c);
+ $('#sExp').onclick=()=>{location.hash='erklaeren';sendAsk(`Erkläre mir diese Karteikarte ausführlicher, mit Beispiel aus der Praxis und einer Eselsbrücke:\nFrage: ${c.q}\nAntwort: ${c.a}`)};
+ if(s.flip){$('#yes').onclick=()=>grade(true);$('#no').onclick=()=>grade(false)}}
+function grade(ok){const s=S.study,c=s.q.shift();if(!c.seen){s.n++;if(ok)s.ok++}
+ if(ok){if(!c.seen)c.box=Math.min((c.box||0)+1,5);c.due=Date.now()+INT[c.box]*DAY-36e5}else{c.box=0;c.due=0;c.seen=1;s.q.splice(Math.min(3,s.q.length),0,c)}
+ if(ok)delete c.seen;s.flip=false;saveDeck(s.d);renderStudy()}
+document.addEventListener('keydown',e=>{if(!S.study||!$('#v-karten').classList.contains('on')||D.open||/INPUT|TEXTAREA/.test(e.target.tagName))return;
+ if(e.key===' '){e.preventDefault();S.study.flip=!S.study.flip;renderStudy()}else if(S.study.flip&&e.key==='1')grade(false);else if(S.study.flip&&e.key==='2')grade(true)});
+
+// ---------- Quiz ----------
+function renderQuiz(){const B=$('#quizBox'),z=S.quiz;
+ if(!z){B.innerHTML=`<h2>Quiz</h2><div class="card"><div class="src"></div>
+  <div class="row" style="margin-top:12px"><div style="flex:2 1 200px"><label for="qTopic">Thema (optional)</label><input id="qTopic" placeholder="z. B. Kniegelenk"></div>
+  <div style="flex:2 1 200px"><label for="qSrc">Quelle</label><select id="qSrc"><option value="ai">Ausgewählter Stoff, mit KI</option><option value="rule">Ausgewählter Stoff, ohne KI</option>${S.decks.map(d=>`<option value="d:${esc(d.id)}">Stapel: ${esc(d.name)}</option>`).join('')}</select></div>
+  <div style="flex:1 1 140px"><label for="qType">Art</label><select id="qType"><option value="mc">Multiple Choice</option><option value="open">Offene Prüfungsfragen</option></select></div>
+  <div style="flex:1 1 90px"><label for="qN">Fragen</label><select id="qN"><option>5</option><option selected>10</option><option>15</option></select></div></div>
+  <button id="qGo" style="margin-top:12px;width:100%">Quiz starten</button><p class="mute small">${S.ai?'Offene Fragen und „mit KI“ nutzen die KI. Quiz aus einem Stapel geht immer ohne KI.':'Ohne eingerichtete KI: Quelle „ohne KI“ oder einen Stapel wählen. Die KI lädst du unter <a href="#einstellungen">Mehr</a>.'}</p></div>`;renderSrc();return}
+ const q=z.qs[z.i];
+ if(!q){B.innerHTML=`<div class="card" style="text-align:center;padding:40px"><h2>${z.type==='mc'?`${z.score} von ${z.qs.length} richtig`:`${z.score} von ${z.qs.length*3} Punkten`}</h2><p class="mute">${z.score/(z.qs.length*(z.type==='mc'?1:3))>=.8?'Stark! Das sitzt.':'Schau dir die Erklärungen nochmal an und versuch es erneut.'}</p><div class="row" style="justify-content:center"><button id="qNew">Neues Quiz</button></div></div>`;return}
+ B.innerHTML=`<div class="row" style="justify-content:space-between"><button class="ghost" id="qEnd">← Beenden</button><span class="mute">Frage ${z.i+1} von ${z.qs.length}</span></div>
+ <div class="prog" style="margin:8px 0 18px"><i style="width:${z.i/z.qs.length*100}%"></i></div>
+ <div class="card"><h3 style="font-size:20px;line-height:1.35">${esc(q.q)}</h3>
+ ${z.type==='mc'?(q.options||[]).map((o,i)=>`<button class="opt${q.pick!=null?(i===q.correct?' right':i===q.pick?' wrong':''):''}" data-pick="${i}" ${q.pick!=null?'disabled':''}>${esc(o)}</button>`).join('')
+  :`<textarea id="qAns" placeholder="Deine Antwort …" ${q.res?'disabled':''}>${esc(q.ans||'')}</textarea>${q.res?'':`<button id="qCheck" style="margin-top:10px">Antwort prüfen lassen</button>`}`}
+ ${q.pick!=null?`<p><b>${q.pick===q.correct?'Richtig!':'Leider falsch.'}</b> ${esc(q.why)}</p>`:''}
+ ${q.res?`<p><b>${q.res.punkte} von 3 Punkten.</b> ${esc(q.res.feedback)}</p><p class="mute"><b>Musterantwort:</b> ${esc(q.model)}</p>`:''}
+ ${q.pick!=null||q.res?`<button id="qNext" style="width:100%;margin-top:6px">${z.i+1<z.qs.length?'Weiter':'Ergebnis'}</button>`:''}</div>`}
+$('#quizBox').addEventListener('click',async e=>{const t=e.target,z=S.quiz;
+ if(t.id==='qGo')busy(t,'Erstelle Fragen …',async()=>{const topic=$('#qTopic').value.trim(),n=+$('#qN').value,src=$('#qSrc').value;let type=$('#qType').value,qs;
+  if(src.startsWith('d:')){type='mc';qs=mcFrom(S.decks.find(d=>d.id===src.slice(2)).cards,n)}
+  else if(src==='rule'){type='mc';const txt=await selText();if(!txt.trim())throw new Error('Bitte erst Stoff auswählen.');qs=mcFrom(ruleCards(txt,n*4),n)}
+  else{qs=await gen(topic,n,(k,ctx)=>type==='mc'?`${ROLE}\nErstelle ${k} Multiple-Choice-Fragen im Stil einer Physiotherapie-Prüfung aus dem Material unten.${topic?' Schwerpunkt: '+topic+'.':''} Je 4 Antwortmöglichkeiten, genau eine richtig, plausible falsche Antworten. Die richtige Position zufällig verteilen. "correct" ist die Nummer der richtigen Antwort (0 bis 3).\nGib NUR JSON zurück, genau in dieser Form: {"items":[{"q":"Frage","options":["A","B","C","D"],"correct":0,"why":"kurze Begründung"}]}\n\nMATERIAL:\n${ctx}`
+   :`${ROLE}\nErstelle ${k} offene Prüfungsfragen (wie in der mündlichen oder schriftlichen Physio-Prüfung) aus dem Material unten.${topic?' Schwerpunkt: '+topic+'.':''}\nGib NUR JSON zurück, genau in dieser Form: {"items":[{"q":"Frage","model":"Musterantwort in 2 bis 4 Sätzen"}]}\n\nMATERIAL:\n${ctx}`,t);
+   if(type==='mc'){qs=qs.filter(q=>Array.isArray(q.options)&&q.options.length>=3&&Number.isInteger(+q.correct)&&+q.correct<q.options.length).map(q=>({...q,options:q.options.map(String),correct:+q.correct}));if(!qs.length)throw new Error('Die KI hat keine brauchbaren Fragen geliefert. Bitte nochmal versuchen.')}}
+  status('');S.quiz={type,qs,i:0,score:0};renderQuiz()});
+ const p=t.closest('[data-pick]');if(p&&z){const q=z.qs[z.i];q.pick=+p.dataset.pick;if(q.pick===q.correct)z.score++;renderQuiz()}
+ if(t.id==='qCheck')busy(t,'Prüfe …',async()=>{const q=z.qs[z.i];q.ans=$('#qAns').value.trim();if(!q.ans)throw new Error('Bitte erst eine Antwort schreiben.');
+  q.res=await askJSON(`${ROLE}\nBewerte die Antwort freundlich und ehrlich mit 0 bis 3 Punkten (3 = vollständig und korrekt). Nenne kurz, was gut war und was fehlt.\nFrage: ${q.q}\nMusterantwort: ${q.model}\nAntwort der lernenden Person: ${q.ans}\nGib NUR JSON zurück: {"punkte":0,"feedback":"..."}`);
+  q.res.punkte=Math.max(0,Math.min(3,+q.res.punkte||0));z.score+=q.res.punkte;status('');renderQuiz()});
+ if(t.id==='qNext'){z.i++;renderQuiz()}
+ if(t.id==='qEnd'||t.id==='qNew'){S.quiz=null;renderQuiz()}});
+
+// ---------- Erklären ----------
+const QUICK=[['Einfach erklärt','Erkläre mir die wichtigsten Inhalte aus meinem Stoff ganz einfach, wie für den ersten Ausbildungstag.'],['Zusammenfassung','Fasse meinen Stoff als Lernzettel mit den wichtigsten Punkten zusammen.'],['Eselsbrücken','Gib mir Eselsbrücken für die schwierigsten Fakten aus meinem Stoff.'],['Praxisbeispiel','Zeig mir an einem Patientenbeispiel aus der Physio-Praxis, wofür ich diesen Stoff brauche.'],['Prüf mich mündlich','Stell mir eine mündliche Prüfungsfrage zu meinem Stoff und warte auf meine Antwort.']];
+const GQ=['Beschriftete Grafik','Erstelle eine beschriftete Lerngrafik zu: '];
+$('#quick').innerHTML=`<button class="chip on" id="gfx">Beschriftete Grafik</button>`+QUICK.map(([l],i)=>`<button class="chip" data-q="${i}">${esc(l)}</button>`).join('');
+$('#quick').onclick=e=>{if(e.target.id==='gfx'){const t=$('#askIn').value.trim();if(!t){status('Schreib zuerst ins Feld unten, was die Grafik zeigen soll, z. B. „Schultergelenk von vorne“ oder „Ablauf der Muskelkontraktion“.');$('#askIn').focus();return}$('#askIn').value='';return drawGfx(t)}const b=e.target.closest('[data-q]');if(b)sendAsk(QUICK[+b.dataset.q][1],+b.dataset.q)};
+function renderChat(){$('#chat').innerHTML=S.chat.length?S.chat.map((m,i)=>m.svg?`<figure class="msg c gfx"><img src="${m.svg}" alt="${esc(m.content)}"><figcaption class="mute small">${esc(m.content)} · schematisch, von der KI gezeichnet. Bild gedrückt halten oder Rechtsklick zum Speichern.</figcaption></figure>`:`<div class="msg ${m.role==='user'?'u':'c'}">${esc(m.content)}</div>${m.role==='assistant'&&m.content!=='…'&&!m.gq?`<button class="ghost small" data-g="${i}">Dazu eine beschriftete Grafik</button>`:''}`).join(''):`<div class="card mute">Frag alles zu deinem Stoff, oder tipp oben auf einen Vorschlag. ${S.ai?.kind==='gemini'?'Für eine beschriftete Grafik: Thema ins Feld schreiben und „Beschriftete Grafik“ tippen. ':''}${S.ai?'':'Ohne KI durchsucht die App deine Unterlagen und zeigt die passenden Stellen. '}Die Antworten stützen sich auf die ausgewählten Unterlagen.</div>`;$('#askBtn').disabled=S.busy;$('#askBtn').textContent=S.ai?'Fragen':'Im Stoff suchen';$('#gfx').hidden=S.ai?.kind!=='gemini';document.querySelectorAll('[data-g]').forEach(b=>b.hidden=S.ai?.kind!=='gemini')}
+async function sendAsk(text,qi){if(!text||S.busy)return;
+ if(!S.ai){if(!S.sel.size)return status('Bitte oben erst Stoff auswählen.');if(qi!=null&&qi!==1)return status('Dieser Vorschlag braucht die KI. Ohne KI gehen „Zusammenfassung“ und die Suche im Stoff.');
+  let ans;if(qi===1){ans=[];for(const id of S.sel){const m=S.mats.find(x=>x.id===id);if(m)ans.push(ruleSummary(m.name,await matText(m)))}ans=ans.join('\n\n————\n\n')+'\n\n(Automatisch ohne KI zusammengestellt.)'}else ans=await lookup(text);
+  S.chat.push({role:'user',content:qi===1?'Zusammenfassung (ohne KI)':text,gq:1},{role:'assistant',content:ans,gq:1});renderChat();return}
+ S.busy=true;status('');
+ S.chat.push({role:'user',content:text},{role:'assistant',content:'…'});renderChat();const out=$('#chat').lastElementChild;out.scrollIntoView({block:'nearest'});
+ try{const hist=S.chat.filter(m=>!m.gq);const ctx=await context(hist[0].content+' '+text,Math.min(50000,S.ai.ctx));
+  let msgs=S.chat.slice(0,-1).filter(m=>!m.svg&&!m.gq);if(S.ai.kind==='local'&&msgs.length>3)msgs=msgs.slice(-3);msgs=msgs.map((m,i)=>i===0?{role:'user',content:`${ROLE} Erkläre Schritt für Schritt, mit kurzen Absätzen und Beispielen aus der Praxis. Stütze dich auf das Material, ergänze aber Grundwissen, wenn nötig, und sag dann dazu, dass es nicht aus dem Material stammt. Keine Markdown-Tabellen.\n\n${ctx?'MATERIAL:\n'+ctx:'(Kein Material ausgewählt.)'}\n\nFRAGE:\n${m.content}`}:m);
+  const r=await ask(msgs,{cache:false,onText:({text})=>{out.textContent=text}});S.chat[S.chat.length-1].content=r.text.replace(/\*\*/g,'').replace(/^#+\s*/gm,'')}
+ catch(e){S.chat.splice(-2,2);status(e.message)}
+ S.busy=false;renderChat()}
+$('#askF').onsubmit=e=>{e.preventDefault();const t=$('#askIn').value.trim();$('#askIn').value='';sendAsk(t)};
+$('#askIn').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('#askF').requestSubmit()}};
+
+async function drawGfx(topic){if(S.busy)return;if(!S.ai||S.ai.kind!=='gemini')return status('Beschriftete Grafiken kann die kleine App-eigene KI nicht zuverlässig zeichnen. Dafür unter „Mehr“ den Modus Google Gemini wählen (kostenlos mit Schlüssel).');S.busy=true;status('');
+ S.chat.push({role:'user',content:'Grafik: '+topic,gq:1},{role:'assistant',content:'Zeichne Grafik …',gq:1});renderChat();$('#chat').lastElementChild.scrollIntoView({block:'nearest'});
+ try{const ctx=await context(topic,Math.min(20000,S.ai.ctx));
+  const r=await ask(`${ROLE}\nZeichne eine beschriftete, schematische Lerngrafik als SVG zum Thema: ${topic}\nVorgaben: viewBox="0 0 800 600", zuerst ein weißes Hintergrund-Rechteck, klare flächige Formen in wenigen ruhigen Farben, Beschriftungen in schwarzer Schrift (font-family Arial, mindestens 18px) mit dünnen Hinweislinien zum gemeinten Teil, höchstens 12 Beschriftungen, deutsche und lateinische Fachbegriffe, oben ein kurzer Titel. Beschriftungen dürfen sich nicht überlappen und nicht über den Rand ragen. Wenn eine anatomisch exakte Zeichnung schwierig ist, wähle ein klares Schema (Querschnitt, Übersicht, Ablauf mit Pfeilen). Kein Skript, keine externen Bilder.\nAntworte NUR mit dem SVG-Code.${ctx?'\n\nMATERIAL ZUR ORIENTIERUNG:\n'+ctx:''}`,{modelTier:'complex',cache:false});
+  let m=r.text.match(/<svg[\s\S]*<\/svg>/i);if(!m)throw new Error('Die Grafik konnte nicht erstellt werden. Bitte nochmal versuchen.');let svg=m[0];if(!/xmlns=/.test(svg))svg=svg.replace(/<svg/i,'<svg xmlns="http://www.w3.org/2000/svg"');
+  const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));S.chat[S.chat.length-1]={role:'assistant',content:topic,svg:url,gq:1}}
+ catch(e){S.chat.splice(-2,2);status(e.message)}
+ S.busy=false;renderChat()}
+$('#chat').addEventListener('click',e=>{const b=e.target.closest('[data-g]');if(!b)return;const i=+b.dataset.g;const q=[...S.chat.slice(0,i)].reverse().find(m=>m.role==='user'&&!m.gq);drawGfx(q?q.content.slice(0,300):'Thema der letzten Antwort')});
+
+// ---------- Navigation ----------
+function route(){const v=['unterlagen','karten','quiz','erklaeren','einstellungen'].includes(location.hash.slice(1))?location.hash.slice(1):'unterlagen';
+ document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===v))}
+function renderAll(){const el=$('#aiState');if(el)el.textContent=aiLabel();renderMats();renderKarten();renderQuiz();renderChat();renderSrc();route()}
+addEventListener('hashchange',route);
+route();renderMats();renderChat();
+init();
+}
+</script>
+</body></html>
