@@ -91,7 +91,7 @@ dialog::backdrop{background:#0008}
   <div class="drop" id="drop" tabindex="0" role="button" aria-label="Dateien hochladen">
    <svg viewBox="0 0 120 170" aria-hidden="true"><defs><linearGradient id="vg" x1="0" x2="1"><stop offset="0" stop-color="#ff8a6e"/><stop offset="1" stop-color="#ff6b4a"/></linearGradient></defs><g id="spine"></g></svg>
    <div><h2>Unterlagen hier ablegen</h2>
-    <p style="margin:0 0 12px">PDF, PowerPoint (.pptx), Word (.docx), Text oder Fotos von Mitschriften. Antippen zum Auswählen, oder Dateien hierher ziehen.</p>
+    <p style="margin:0 0 12px">PDF, PowerPoint (.pptx), Word (.docx), Text oder Fotos (gedruckter Text klappt gut, Handschrift nur mäßig). Antippen zum Auswählen, oder Dateien hierher ziehen.</p>
     <div class="row" onclick="event.stopPropagation()"><div style="flex:1 1 200px"><label for="fachIn">Fach oder Thema</label><input id="fachIn" list="fachList" placeholder="z. B. Anatomie"></div></div>
     <datalist id="fachList"></datalist>
    </div>
@@ -197,6 +197,11 @@ const lib=src=>libs[src]??=new Promise((r,j)=>{const s=document.createElement('s
 const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',PDFW='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',JSZIP='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
 const paras=(xml,p,t)=>{const d=new DOMParser().parseFromString(xml,'application/xml');return[...d.getElementsByTagName(p)].map(e=>[...e.getElementsByTagName(t)].map(x=>x.textContent).join('')).filter(s=>s.trim()).join('\n')};
 const num=s=>+(s.match(/(\d+)\.xml/)||[0,0])[1];
+const TESS='https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';let tw=null;
+async function tessOcr(blob,label){await lib(TESS);
+ if(!tw){status('Texterkennung wird vorbereitet (einmalig ca. 15 MB) …');tw=await Tesseract.createWorker('deu',1,{logger:m=>{if(m.status==='recognizing text')status('Lese Text'+(label?' aus '+label:'')+' … '+Math.round((m.progress||0)*100)+' %')}})}
+ const r=await tw.recognize(blob);status('');return(r.data.text||'').replace(/\n{3,}/g,'\n\n').trim()}
+async function ocrAny(blob,label){return await canAiImg()?ocr(blob):tessOcr(blob,label)}
 async function canAiImg(){try{return !!(S.ai&&(await S.ai.limits?.())?.images)}catch(e){return false}}
 async function shrink(blob){try{const b=await createImageBitmap(blob);const k=Math.min(1,1600/Math.max(b.width,b.height));const c=document.createElement('canvas');c.width=b.width*k;c.height=b.height*k;c.getContext('2d').drawImage(b,0,0,c.width,c.height);return await new Promise(r=>c.toBlob(r,'image/jpeg',.85))}catch(e){return blob}}
 async function ocr(blob){const r=await S.ai('Schreibe den gesamten Text auf diesem Bild (Folie, Mitschrift oder Buchseite aus der Physiotherapie-Ausbildung) vollständig auf Deutsch ab. Beschreibe Abbildungen kurz in [eckigen Klammern]. Gib nur den Inhalt aus, keinen Kommentar.',{images:[await shrink(blob)],modelTier:'quick'});return r.text}
@@ -204,9 +209,9 @@ async function pdfText(f,prog){await lib(PDFJS);const P=window.pdfjsLib;P.Global
  const doc=await P.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise;const out=[];
  for(let i=1;i<=doc.numPages;i++){const tc=await(await doc.getPage(i)).getTextContent();out.push('[Seite '+i+']\n'+tc.items.map(x=>x.str+(x.hasEOL?'\n':' ')).join(''));prog(i/doc.numPages)}
  let t=out.join('\n\n');
- if(t.replace(/\[Seite \d+\]|\s/g,'').length<doc.numPages*40&&await canAiImg()){ // eingescannt
+ if(t.replace(/\[Seite \d+\]|\s/g,'').length<doc.numPages*40){ // eingescannt
   const n=Math.min(doc.numPages,20),o2=[];
-  for(let i=1;i<=n;i++){status('Gescannte PDF: lese Seite '+i+' von '+n+' mit KI …');const pg=await doc.getPage(i);const v=pg.getViewport({scale:1.6});const c=document.createElement('canvas');c.width=v.width;c.height=v.height;await pg.render({canvasContext:c.getContext('2d'),viewport:v}).promise;const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));o2.push('[Seite '+i+']\n'+await ocr(b));prog(i/n)}
+  for(let i=1;i<=n;i++){status('Gescannte PDF: lese Seite '+i+' von '+n+' …');const pg=await doc.getPage(i);const v=pg.getViewport({scale:1.6});const c=document.createElement('canvas');c.width=v.width;c.height=v.height;await pg.render({canvasContext:c.getContext('2d'),viewport:v}).promise;const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));o2.push('[Seite '+i+']\n'+await ocrAny(b,'Seite '+i));prog(i/n)}
   status('');t=o2.join('\n\n')}
  return t}
 async function pptxText(f){await lib(JSZIP);const z=await JSZip.loadAsync(f);
@@ -221,7 +226,7 @@ async function extract(f,prog){const n=f.name.toLowerCase();
  if(n.endsWith('.pptx'))return pptxText(f);
  if(n.endsWith('.docx'))return docxText(f);
  if(/\.(ppt|doc|key|pages)$/.test(n))throw new Error(f.name+': bitte als .pptx, .docx oder PDF speichern und neu hochladen.');
- if(f.type.startsWith('image/')){if(!await canAiImg())throw new Error(f.name+': Fotos lesen braucht die KI. Bitte zuerst unter „Mehr“ einrichten.');return ocr(f)}
+ if(f.type.startsWith('image/')||/\.(heic|heif)$/.test(n)){if(/heic|heif/.test(f.type+n))throw new Error(f.name+': iPhone-Fotos im HEIC-Format gehen noch nicht. Bitte in den iPhone-Einstellungen unter Kamera › Formate „Maximale Kompatibilität“ wählen oder das Foto als JPG teilen.');return ocrAny(f,f.name)}
  throw new Error(f.name+': Dateityp wird nicht unterstützt.')}
 
 async function addMat(name,fach,text,kind){const id=uid(),parts=Math.max(1,Math.ceil(text.length/CHUNK));
