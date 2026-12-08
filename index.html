@@ -311,6 +311,21 @@ if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceW
 // ---------- KI-Helfer ----------
 const NOAI='Die KI ist noch nicht eingerichtet. Tippe unten auf „Mehr“ und lade die App-eigene KI herunter, oder nutze die Funktionen ohne KI.';
 async function ask(prompt,opts={}){if(!S.ai)throw new Error(NOAI);return S.ai(prompt,opts)}
+function parseQA(t){const out=[];let cur=null,last='';
+ for(const raw of String(t).split('\n')){const l=raw.trim().replace(/^[*_#>\s-]+/,'').replace(/\*\*/g,'').replace(/^\d+[.)]\s*(?=[A-Za-zÄÖÜ]+\s*:)/,'');let m;
+  if(m=l.match(/^(?:F|Frage)\s*\d*\s*:\s*(.+)/i)){cur={q:m[1].trim()};out.push(cur);last='q'}
+  else if(!cur)continue;
+  else if(m=l.match(/^(?:Richtig|Lösung|Korrekt)\s*:\s*\(?([A-Da-d])\b/))cur.correct='ABCD'.indexOf(m[1].toUpperCase()),last=''
+  else if(m=l.match(/^(?:Warum|Begründung|Erklärung)\s*:\s*(.+)/i))cur.why=m[1].trim(),last='why'
+  else if(m=l.match(/^(?:M|Musterantwort)\s*:\s*(.+)/i))cur.model=m[1].trim(),last='model'
+  else if(m=l.match(/^([A-D])\s*[).]\s*(.+)/))(cur.options??=[])['ABCD'.indexOf(m[1])]=m[2].trim(),last=''
+  else if(m=l.match(/^(?:A|Antwort)\s*:\s*(.+)/i))cur.a=m[1].trim(),last='a'
+  else if(l&&(last==='a'||last==='model'||last==='why'))cur[last]+='\n'+raw.trim()}
+ return out}
+const FMT_CARD='Antworte NUR in genau diesem Format, ohne Einleitung:\nF: Frage\nA: Antwort\n\nF: nächste Frage\nA: nächste Antwort';
+const FMT_MC='Antworte NUR in genau diesem Format, ohne Einleitung:\nF: Frage\nA) Antwortmöglichkeit\nB) Antwortmöglichkeit\nC) Antwortmöglichkeit\nD) Antwortmöglichkeit\nRichtig: B\nWarum: kurze Begründung\n\n(dann die nächste Frage genauso)';
+const FMT_OPEN='Antworte NUR in genau diesem Format, ohne Einleitung:\nF: Frage\nM: Musterantwort in 2 bis 4 Sätzen\n\n(dann die nächste Frage genauso)';
+async function askItems(prompt){return parseQA((await ask(prompt)).text)}
 async function askJSON(prompt){const r=await ask(prompt,{json:true});const t=r.text,a=t.search(/[\[{]/),b=Math.max(t.lastIndexOf(']'),t.lastIndexOf('}'));if(a<0)throw new Error('Die KI hat kein passendes Ergebnis geliefert. Bitte nochmal versuchen.');let v=JSON.parse(t.slice(a,b+1));if(v&&!Array.isArray(v)&&!('punkte' in v)){const arr=Object.values(v).find(Array.isArray);if(arr)v=arr}return v}
 async function context(topic,max=S.ai?.ctx||60000){const parts=[];for(const id of S.sel){const m=S.mats.find(x=>x.id===id);if(m)parts.push({name:m.name,t:await matText(m)})}
  if(!parts.length)return'';const tot=parts.reduce((s,p)=>s+p.t.length,0);
@@ -322,10 +337,10 @@ async function context(topic,max=S.ai?.ctx||60000){const parts=[];for(const id o
  return pick.map(x=>'### '+parts[x.pi].name+' (Ausschnitt)\n'+x.t).join('\n\n')}
 const ROLE='Du unterstützt Auszubildende an einer Berufsfachschule für Physiotherapie in Deutschland beim Lernen. Antworte auf Deutsch, fachlich korrekt (deutsche und lateinische Fachbegriffe), verständlich.';
 
-async function gen(topic,n,mk,btn){if(!S.ai)throw new Error(NOAI);const big=S.ai.ctx>=20000,per=big?n:4,out=[];let fails=0;
+async function gen(topic,n,mk,btn,ok=x=>x.q&&x.a){if(!S.ai)throw new Error(NOAI);const big=S.ai.ctx>=20000,per=big?n:4,out=[];let fails=0;
  for(let r=0;out.length<n&&r<Math.ceil(n/per)+3;r++){if(!big)btn.textContent=`KI arbeitet … ${out.length} von ${n}`;
   const ctx=await context(topic);if(!ctx)throw new Error('Bitte erst Stoff auswählen.');
-  try{const a=await askJSON(mk(Math.min(per,n-out.length),ctx));if(Array.isArray(a))for(const x of a)if(x&&x.q&&!out.some(o=>o.q===x.q))out.push(x)}catch(e){if(big||++fails>2)throw e}}
+  try{const a=(await askItems(mk(Math.min(per,n-out.length),ctx))).filter(ok);for(const x of a)if(x&&x.q&&!out.some(o=>o.q===x.q))out.push(x)}catch(e){if(big||++fails>2)throw e}}
  if(!out.length)throw new Error('Die KI hat nichts Brauchbares geliefert. Bitte nochmal versuchen oder „Ohne KI“ nutzen.');return out.slice(0,n)}
 
 // ---------- Ohne KI: feste Regeln ----------
@@ -406,7 +421,7 @@ async function busy(btn,txt,fn){if(S.busy)return;S.busy=true;const o=btn.textCon
 $('#kartenBox').addEventListener('click',async e=>{const t=e.target;
  const deckName=topic=>{const names=S.mats.filter(m=>S.sel.has(m.id)).map(m=>m.name);return[topic||names.slice(0,2).join(', ')+(names.length>2?' …':''),names.join(', ')]};
  if(t.id==='gen')busy(t,'Erstelle Karten …',async()=>{const topic=$('#gTopic').value.trim(),n=+$('#gN').value;
-  const cards=await gen(topic,n,(k,ctx)=>`${ROLE}\nErstelle ${k} Karteikarten aus dem Unterrichtsmaterial unten.${topic?' Schwerpunkt: '+topic+'.':''}\nRegeln: Nur Inhalte aus dem Material. Eine Frage prüft genau einen Fakt oder Zusammenhang. Antwort knapp (höchstens 3 Sätze oder kurze Stichpunkte). Mische Definitionen, Ursprung/Ansatz/Funktion/Innervation (falls vorhanden), Zusammenhänge und Praxisbezug.\nGib NUR JSON zurück, genau in dieser Form: {"items":[{"q":"Frage","a":"Antwort"}]}\n\nMATERIAL:\n${ctx}`,t);
+  const cards=await gen(topic,n,(k,ctx)=>`${ROLE}\nErstelle ${k} Karteikarten aus dem Unterrichtsmaterial unten.${topic?' Schwerpunkt: '+topic+'.':''}\nRegeln: Nur Inhalte aus dem Material. Eine Frage prüft genau einen Fakt oder Zusammenhang. Antwort knapp (höchstens 3 Sätze oder kurze Stichpunkte). Mische Definitionen, Ursprung/Ansatz/Funktion/Innervation (falls vorhanden), Zusammenhänge und Praxisbezug.\n${FMT_CARD}\n\nMATERIAL:\n${ctx}`,t);
   const[nm,src]=deckName(topic);status('');S.deck=mkDeck(nm,cards,src);renderKarten()});
  if(t.id==='genR')busy(t,'Erstelle …',async()=>{const txt=await selText();if(!txt.trim())throw new Error('Bitte erst Stoff auswählen.');const n=+$('#gN').value,topic=$('#gTopic').value.trim();
   let cards=ruleCards(txt,n*3);if(topic){const tl=topic.toLowerCase();const hit=cards.filter(c=>(c.q+c.a).toLowerCase().includes(tl));if(hit.length)cards=hit}cards=cards.slice(0,n);
@@ -417,7 +432,7 @@ $('#kartenBox').addEventListener('click',async e=>{const t=e.target;
  const op=t.closest('[data-open]');if(op){S.deck=S.decks.find(d=>d.id===op.dataset.open);renderKarten()}});
 $('#kartenBox').addEventListener('change',async e=>{if(e.target.id!=='impIn')return;const f=e.target.files[0];e.target.value='';if(!f)return;const btn=$('#impFile');
  busy(btn,'Lese Datei …',async()=>{const txt=await extract(f,()=>{});let c=parseCards(txt);
-  if(c.length<3&&!S.ai)c=ruleCards(txt,60);else if(c.length<3){c=await askJSON(`${ROLE}\nDer folgende Text enthält bereits fertige Karteikarten (z. B. Begriff und Erklärung, Frage und Antwort). Erkenne sie und gib sie unverändert zurück. Erfinde keine neuen.\nGib NUR JSON zurück: {"items":[{"q":"Vorderseite","a":"Rückseite"}]}\n\nTEXT:\n${txt.slice(0,S.ai?.ctx||60000)}`)}
+  if(c.length<3&&!S.ai)c=ruleCards(txt,60);else if(c.length<3){c=(await askItems(`${ROLE}\nDer folgende Text enthält bereits fertige Karteikarten (z. B. Begriff und Erklärung, Frage und Antwort). Erkenne sie und gib sie unverändert zurück. Erfinde keine neuen.\n${FMT_CARD}\n\nTEXT:\n${txt.slice(0,S.ai?.ctx||60000)}`)).filter(x=>x.q&&x.a)}
   if(!c.length)throw new Error('In der Datei wurden keine Karten gefunden.');status('');S.deck=mkDeck(f.name.replace(/\.[^.]+$/,''),c);renderKarten()})});
 
 function renderDeck(){const d=S.deck;$('#kartenBox').innerHTML=`<button class="ghost" id="back">← Alle Stapel</button>
@@ -474,13 +489,13 @@ $('#quizBox').addEventListener('click',async e=>{const t=e.target,z=S.quiz;
  if(t.id==='qGo')busy(t,'Erstelle Fragen …',async()=>{const topic=$('#qTopic').value.trim(),n=+$('#qN').value,src=$('#qSrc').value;let type=$('#qType').value,qs;
   if(src.startsWith('d:')){type='mc';qs=mcFrom(S.decks.find(d=>d.id===src.slice(2)).cards,n)}
   else if(src==='rule'){type='mc';const txt=await selText();if(!txt.trim())throw new Error('Bitte erst Stoff auswählen.');qs=mcFrom(ruleCards(txt,n*4),n)}
-  else{qs=await gen(topic,n,(k,ctx)=>type==='mc'?`${ROLE}\nErstelle ${k} Multiple-Choice-Fragen im Stil einer Physiotherapie-Prüfung aus dem Material unten.${topic?' Schwerpunkt: '+topic+'.':''} Je 4 Antwortmöglichkeiten, genau eine richtig, plausible falsche Antworten. Die richtige Position zufällig verteilen. "correct" ist die Nummer der richtigen Antwort (0 bis 3).\nGib NUR JSON zurück, genau in dieser Form: {"items":[{"q":"Frage","options":["A","B","C","D"],"correct":0,"why":"kurze Begründung"}]}\n\nMATERIAL:\n${ctx}`
-   :`${ROLE}\nErstelle ${k} offene Prüfungsfragen (wie in der mündlichen oder schriftlichen Physio-Prüfung) aus dem Material unten.${topic?' Schwerpunkt: '+topic+'.':''}\nGib NUR JSON zurück, genau in dieser Form: {"items":[{"q":"Frage","model":"Musterantwort in 2 bis 4 Sätzen"}]}\n\nMATERIAL:\n${ctx}`,t);
-   if(type==='mc'){qs=qs.filter(q=>Array.isArray(q.options)&&q.options.length>=3&&Number.isInteger(+q.correct)&&+q.correct<q.options.length).map(q=>({...q,options:q.options.map(String),correct:+q.correct}));if(!qs.length)throw new Error('Die KI hat keine brauchbaren Fragen geliefert. Bitte nochmal versuchen.')}}
+  else{qs=await gen(topic,n,(k,ctx)=>type==='mc'?`${ROLE}\nErstelle ${k} Multiple-Choice-Fragen im Stil einer Physiotherapie-Prüfung aus dem Material unten.${topic?' Schwerpunkt: '+topic+'.':''} Je 4 Antwortmöglichkeiten, genau eine richtig, plausible falsche Antworten. Die richtige Position zufällig verteilen. \n${FMT_MC}\n\nMATERIAL:\n${ctx}`
+   :`${ROLE}\nErstelle ${k} offene Prüfungsfragen (wie in der mündlichen oder schriftlichen Physio-Prüfung) aus dem Material unten.${topic?' Schwerpunkt: '+topic+'.':''}\n${FMT_OPEN}\n\nMATERIAL:\n${ctx}`,t,type==='mc'?x=>x.q&&x.options&&x.options.filter(Boolean).length>=3&&x.correct>=0:x=>x.q&&x.model);
+   if(type==='mc'){qs=qs.filter(q=>Array.isArray(q.options)&&q.options[q.correct]).map(q=>{const o=q.options.map((x,i)=>({x,i})).filter(o=>o.x);return{...q,options:o.map(o=>String(o.x)),correct:o.findIndex(o=>o.i===q.correct)}});if(!qs.length)throw new Error('Die KI hat keine brauchbaren Fragen geliefert. Bitte nochmal versuchen.')}}
   status('');S.quiz={type,qs,i:0,score:0};renderQuiz()});
  const p=t.closest('[data-pick]');if(p&&z){const q=z.qs[z.i];q.pick=+p.dataset.pick;if(q.pick===q.correct)z.score++;renderQuiz()}
  if(t.id==='qCheck')busy(t,'Prüfe …',async()=>{const q=z.qs[z.i];q.ans=$('#qAns').value.trim();if(!q.ans)throw new Error('Bitte erst eine Antwort schreiben.');
-  q.res=await askJSON(`${ROLE}\nBewerte die Antwort freundlich und ehrlich mit 0 bis 3 Punkten (3 = vollständig und korrekt). Nenne kurz, was gut war und was fehlt.\nFrage: ${q.q}\nMusterantwort: ${q.model}\nAntwort der lernenden Person: ${q.ans}\nGib NUR JSON zurück: {"punkte":0,"feedback":"..."}`);
+  const gr=(await ask(`${ROLE}\nBewerte die Antwort freundlich und ehrlich mit 0 bis 3 Punkten (3 = vollständig und korrekt). Nenne kurz, was gut war und was fehlt.\nFrage: ${q.q}\nMusterantwort: ${q.model}\nAntwort der lernenden Person: ${q.ans}\nAntworte NUR in diesem Format:\nPunkte: Zahl von 0 bis 3\nFeedback: kurzes Feedback`)).text;q.res={punkte:+((gr.match(/Punkte\s*:\s*(\d)/i)||[0,0])[1]),feedback:(gr.match(/Feedback\s*:\s*([\s\S]+)/i)||[0,gr])[1].trim()};
   q.res.punkte=Math.max(0,Math.min(3,+q.res.punkte||0));z.score+=q.res.punkte;status('');renderQuiz()});
  if(t.id==='qNext'){z.i++;renderQuiz()}
  if(t.id==='qEnd'||t.id==='qNew'){S.quiz=null;renderQuiz()}});
