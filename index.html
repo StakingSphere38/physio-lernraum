@@ -261,7 +261,7 @@ async function pickModel(key){const r=await fetch(GAPI+'models?pageSize=200',{he
  return[...fl,...ok.filter(n=>n==='gemini-flash-latest')]}
 // ---------- App-eigene KI (WebLLM, läuft im Browser über WebGPU) ----------
 const WL='https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm';
-const LM={klein:{id:'Qwen3-0.6B-q4f16_1-MLC',l:'Klein: ca. 0,5 GB, für ältere Handys, einfachste Qualität'},mittel:{id:'Qwen3-1.7B-q4f16_1-MLC',l:'Mittel: ca. 1 GB, für die meisten Handys (empfohlen)'},gross:{id:'Qwen3-4B-q4f16_1-MLC',l:'Groß: ca. 2,3 GB, für Laptop/PC, beste Qualität'}};
+const LM={klein:{id:'Qwen3-0.6B-q4f16_1-MLC',l:'Klein: ca. 0,5 GB, für ältere Handys, einfachste Qualität'},mittel:{id:'Qwen3-1.7B-q4f16_1-MLC',l:'Mittel: ca. 1 GB, für die meisten Handys (empfohlen)'},gross:{id:'Qwen3-4B-q4f16_1-MLC',l:'Groß: ca. 2,3 GB, nur für PCs mit starker Grafikkarte'}};
 const hasGPU=!!navigator.gpu;
 let eng=null,engId='',engP=null;
 function lmProg(p){$('#lmProgW').hidden=false;$('#lmBar').style.width=Math.round((p.progress||0)*100)+'%';$('#lmInfo').textContent=(p.progress<1?'Lade KI … '+Math.round((p.progress||0)*100)+' %':'KI bereit.')+(p.text?' ('+String(p.text).slice(0,90)+')':'');if(p.progress<1)status('Die App-eigene KI wird geladen: '+Math.round((p.progress||0)*100)+' %. Beim ersten Mal dauert das ein paar Minuten.');else status('')}
@@ -270,12 +270,17 @@ async function engine(){const id=LM[lsGet('pl_lm')||'mittel'].id;if(eng&&engId==
  engId=id;engP=(async()=>{const w=await import(WL);if(eng){try{await eng.unload()}catch(e){}eng=null}eng=await w.CreateMLCEngine(id,{initProgressCallback:lmProg});return eng})();
  try{const e=await engP;status('');return e}catch(e){engP=null;engId='';throw new Error('Die App-eigene KI konnte nicht starten ('+(e.message||e)+'). Tipp: unter „Mehr“ eine kleinere KI wählen.')}}
 const clean=t=>String(t||'').replace(/<think>[\s\S]*?(<\/think>|$)/g,'').trim();
-function mkLM(){const f=async(input,opts={})=>{const e=await engine();
+function mkLM(){const run=async(input,opts={})=>{const e=await engine();
   const msgs=[{role:'system',content:'/no_think Du bist ein Lernassistent für die Physiotherapie-Ausbildung und antwortest immer auf Deutsch.'},...(typeof input==='string'?[{role:'user',content:input}]:input.map(m=>({role:m.role,content:m.content})))];
   const req={messages:msgs,temperature:.3,max_tokens:opts.max||1400,extra_body:{enable_thinking:false}};
   if(opts.onText){const it=await e.chat.completions.create({...req,stream:true});let t='';for await(const c of it){t+=c.choices?.[0]?.delta?.content||'';opts.onText({text:clean(t)})}return{text:clean(t)}}
   let r;try{r=await e.chat.completions.create(opts.json?{...req,response_format:{type:'json_object'}}:req)}catch(err){if(!opts.json)throw err;r=await e.chat.completions.create(req)}
   return{text:clean(r.choices[0].message.content)}};
+ const f=async(input,opts={})=>{for(;;){try{return await run(input,opts)}catch(err){const msg=String(err&&err.message||err);
+   if(!/disposed|Device was lost|GPUDevice|out of memory|OOM/i.test(msg))throw err;
+   const cur=lsGet('pl_lm')||'mittel',down={gross:'mittel',mittel:'klein'}[cur];try{eng&&await eng.unload()}catch(e){}eng=null;engP=null;engId='';
+   if(!down)throw new Error('Der Grafikspeicher dieses Geräts reicht für die App-eigene KI leider nicht. Bitte unter „Mehr“ den Modus „Ohne KI“ wählen.');
+   lsSet('pl_lm',down);status('Die KI „'+LM[cur].l.split(':')[0]+'“ war zu groß für den Grafikspeicher dieses Geräts. Ich wechsle automatisch auf „'+LM[down].l.split(':')[0]+'“ und lade sie …')}}};
  f.limits=async()=>({images:false});f.ctx=5000;f.kind='local';return f}
 function aiMode(){return lsGet('pl_ai')||(hasGPU?'local':'none')}
 function setupAI(){const mode=aiMode(),k=lsGet('pl_key'),m=lsGet('pl_model');
@@ -287,7 +292,7 @@ function setupAI(){const mode=aiMode(),k=lsGet('pl_key'),m=lsGet('pl_model');
 function aiLabel(){const mode=aiMode();if(mode==='none')return'Modus: Ohne KI (feste Regeln).';if(mode==='local')return!hasGPU?'Dieser Browser kann die App-eigene KI nicht ausführen. Bitte „Ohne KI“ oder Gemini wählen.':lsGet('pl_lm_ok')?'App-eigene KI eingerichtet ✓ ('+LM[lsGet('pl_lm')||'mittel'].l.split(':')[0]+')':'App-eigene KI noch nicht heruntergeladen.';return S.ai?'Gemini eingerichtet ✓ ('+lsGet('pl_model')+')':'Gemini: noch kein Schlüssel.'}
 document.querySelectorAll('[name=aim]').forEach(r=>r.onchange=()=>{lsSet('pl_ai',r.value);setupAI()});
 $('#lmSel').onchange=()=>{lsSet('pl_lm',$('#lmSel').value);lsSet('pl_lm_ok','');setupAI()};
-$('#lmGo').onclick=e=>busy(e.target,'Lädt …',async()=>{lsSet('pl_lm',$('#lmSel').value);const f=mkLM();const r=await f('Antworte nur mit dem Wort: Bereit');if(!r.text)throw new Error('Die KI hat nicht geantwortet.');lsSet('pl_lm_ok','1');setupAI();status('Die App-eigene KI ist bereit. Ab jetzt startet sie aus dem Speicher des Geräts.')});
+$('#lmGo').onclick=e=>busy(e.target,'Lädt …',async()=>{lsSet('pl_lm_ok','');lsSet('pl_lm',$('#lmSel').value);const f=mkLM();const r=await f('Antworte nur mit dem Wort: Bereit');if(!r.text)throw new Error('Die KI hat nicht geantwortet.');lsSet('pl_lm_ok','1');status('Die App-eigene KI („'+LM[lsGet('pl_lm')||'mittel'].l.split(':')[0]+'“) ist bereit. Ab jetzt startet sie aus dem Speicher des Geräts.')}).then(()=>setupAI());
 $('#keySave').onclick=e=>busy(e.target,'Teste …',async()=>{const k=$('#keyIn').value.trim()||lsGet('pl_key');if(!k)throw new Error('Bitte einen Schlüssel einfügen.');
  const cands=await pickModel(k);let last;for(const m of cands.slice(0,4)){try{await mkGemini(k,m)('Antworte nur mit: OK');lsSet('pl_key',k);lsSet('pl_model',m);$('#keyIn').value='';lsSet('pl_ai','gemini');status('Gemini eingerichtet. Los geht’s!');return setupAI()}catch(err){last=err}}
  throw last||new Error('Kein passendes KI-Modell gefunden.')});
