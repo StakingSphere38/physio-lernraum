@@ -276,11 +276,11 @@ function mkLM(){const run=async(input,opts={})=>{const e=await engine();
   if(opts.onText){const it=await e.chat.completions.create({...req,stream:true});let t='';for await(const c of it){t+=c.choices?.[0]?.delta?.content||'';opts.onText({text:clean(t)})}return{text:clean(t)}}
   let r;try{r=await e.chat.completions.create(opts.json?{...req,response_format:{type:'json_object'}}:req)}catch(err){if(!opts.json)throw err;r=await e.chat.completions.create(req)}
   return{text:clean(r.choices[0].message.content)}};
- const f=async(input,opts={})=>{for(;;){try{return await run(input,opts)}catch(err){const msg=String(err&&err.message||err);
-   if(!/disposed|Device was lost|GPUDevice|out of memory|OOM/i.test(msg))throw err;
-   const cur=lsGet('pl_lm')||'mittel',down={gross:'mittel',mittel:'klein'}[cur];try{eng&&await eng.unload()}catch(e){}eng=null;engP=null;engId='';
-   if(!down)throw new Error('Der Grafikspeicher dieses Geräts reicht für die App-eigene KI leider nicht. Bitte unter „Mehr“ den Modus „Ohne KI“ wählen.');
-   lsSet('pl_lm',down);status('Die KI „'+LM[cur].l.split(':')[0]+'“ war zu groß für den Grafikspeicher dieses Geräts. Ich wechsle automatisch auf „'+LM[down].l.split(':')[0]+'“ und lade sie …')}}};
+ const f=async(input,opts={})=>{try{return await run(input,opts)}catch(err){const msg=String(err&&err.message||err);
+   if(!/disposed|Device was lost|DEVICE_REMOVED|DEVICE_HUNG|requestDevice|GPUDevice|out of memory|OOM/i.test(msg))throw err;
+   const cur=lsGet('pl_lm')||'mittel',down={gross:'mittel',mittel:'klein'}[cur];eng=null;engP=null;engId='';
+   if(!down){lsSet('pl_ai','none');setupAI();throw new Error('Der Grafikspeicher dieses Geräts reicht für die App-eigene KI leider nicht. Ich habe auf „Ohne KI“ umgestellt.')}
+   lsSet('pl_lm',down);setupAI();throw new Error('Die KI „'+LM[cur].l.split(':')[0]+'“ war zu groß für den Grafikspeicher dieses Geräts. Ich habe auf „'+LM[down].l.split(':')[0]+'“ umgestellt. Bitte lade die Seite einmal neu (F5, am Handy nach unten ziehen) und tippe dann nochmal auf den Knopf.')}};
  f.limits=async()=>({images:false});f.ctx=5000;f.kind='local';return f}
 function aiMode(){return lsGet('pl_ai')||(hasGPU?'local':'none')}
 function setupAI(){const mode=aiMode(),k=lsGet('pl_key'),m=lsGet('pl_model');
