@@ -472,7 +472,7 @@ $('#kartenBox').addEventListener('click',async e=>{const t=e.target;
  const deckName=topic=>{const names=S.mats.filter(m=>S.sel.has(m.id)).map(m=>m.name);return[topic||names.slice(0,2).join(', ')+(names.length>2?' …':''),names.join(', ')]};
  if(t.id==='gen')busy(t,'Erstelle Karten …',async()=>{const topic=$('#gTopic').value.trim(),n=+$('#gN').value;
   const cards=await gen(topic,n,(k,ctx)=>`${ROLE}\nErstelle ${k} Karteikarten aus dem Unterrichtsmaterial unten.${topic?' Schwerpunkt: '+topic+'.':''}\nRegeln: Nur Inhalte aus dem Material. Eine Frage prüft genau einen Fakt oder Zusammenhang. Antwort knapp (höchstens 3 Sätze oder kurze Stichpunkte). Mische Definitionen, Ursprung/Ansatz/Funktion/Innervation (falls vorhanden), Zusammenhänge und Praxisbezug.\n${FMT_CARD}\n\nMATERIAL:\n${ctx}`,t);
-  const all=await selText();cards.forEach(c=>{if(factScore(c.a,all)<.5)c.chk=1});const[nm,src]=deckName(topic);status('');S.deck=mkDeck(nm,cards,src);renderKarten()});
+  const all=await selText();cards.forEach(c=>{if(factScore(c.a,all)<.7)c.chk=1});const[nm,src]=deckName(topic);status('');S.deck=mkDeck(nm,cards,src);renderKarten()});
  if(t.id==='genR')busy(t,'Erstelle …',async()=>{const txt=await selText();if(!txt.trim())throw new Error('Bitte erst Stoff auswählen.');const n=+$('#gN').value,topic=$('#gTopic').value.trim();
   let cards=ruleCards(txt,n*3);if(topic){const tl=topic.toLowerCase();const hit=cards.filter(c=>(c.q+c.a).toLowerCase().includes(tl));if(hit.length)cards=hit}cards=cards.slice(0,n);
   if(!cards.length)throw new Error('Ohne KI konnten keine Karten erkannt werden. Mit der KI klappt es besser.');const[nm,src]=deckName(topic);status('');S.deck=mkDeck(nm+' (ohne KI)',cards,src);renderKarten()});
@@ -582,21 +582,22 @@ $('#chat').addEventListener('click',e=>{const b=e.target.closest('[data-g]');if(
 
 // ---------- Lernzettel ----------
 const ZCOL=['#0f4c5c','#e0603f','#6a4bb6','#b7791f','#2b7a78','#b83280'];
-function factScore(t,src){const ws=(t.toLowerCase().match(WRE)||[]).filter(w=>!STOP.has(w)&&w.length>=5);if(ws.length<2)return 1;const l=src.toLowerCase();return ws.filter(w=>l.includes(w.slice(0,Math.max(5,w.length-3)))).length/ws.length}
+function factScore(t,src){const ws=(t.toLowerCase().replace(/\*\*|^(def|bsp|merke)\s*:/g,'').match(WRE)||[]).filter(w=>!STOP.has(w)&&w.length>=4);if(ws.length<2)return 1;const l=src.toLowerCase();return ws.filter(w=>l.includes(w.slice(0,Math.max(5,w.length-3)))).length/ws.length}
 const inl=t=>esc(t).replace(/\*\*(.+?)\*\*/g,'<mark>$1</mark>');
 function renderNote(text,src){const secs=[];let cur=null,title='';
- for(const raw of text.split('\n')){const l=raw.trim();if(!l)continue;let m;
+ for(const raw of text.split('\n')){let l=raw.trim();if(!l)continue;let m;
+  {const k=l.replace(/^[-•*]\s+/,'').replace(/^\*\*(DEF|BSP|MERKE|Beispiel)\*\*/i,'$1').replace(/^\*\*(DEF|BSP|MERKE|Beispiel)\s*:\s*\*\*/i,'$1:');if(/^(DEF|BSP|MERKE|Beispiel)\s*:/i.test(k))l=k}
   if(m=l.match(/^#\s+(.+)/)){title=m[1];continue}
   if(m=l.match(/^##+\s*(.+)/)){cur={h:m[1].replace(/\*\*/g,''),it:[]};secs.push(cur);continue}
   if(!cur){cur={h:'Überblick',it:[]};secs.push(cur)}
-  const chk=src&&factScore(l,src)<.5?'<span class="zchk" title="Steht so nicht eindeutig in deinen Unterlagen">bitte prüfen</span>':'';
+  const chk=src&&factScore(l,src)<.7?'<span class="zchk" title="Steht so nicht eindeutig in deinen Unterlagen">bitte prüfen</span>':'';
   if(m=l.match(/^MERKE\s*:\s*(.+)/i))cur.it.push(`<div class="zmerke">${inl(m[1])}${chk}</div>`);
   else if(m=l.match(/^(?:BSP|Beispiel)\s*:\s*(.+)/i))cur.it.push(`<div class="zbsp">${inl(m[1])}${chk}</div>`);
   else if(m=l.match(/^DEF\s*:\s*(.+?)\s*(?:=|:|–| - )\s*(.+)/i))cur.it.push(`<div class="zdef"><b>${inl(m[1].replace(/\*\*/g,''))}</b><span>${inl(m[2])}${chk}</span></div>`);
   else if(m=l.match(/^[-•*→>]\s*(.+)/))cur.it.push(`<li>${inl(m[1])}${chk}</li>`);
   else cur.it.push(`<p style="margin:6px 0">${inl(l)}${chk}</p>`)}
  return{title,html:secs.filter(x=>x.it.length).map((x,i)=>`<section class="zsec"><h3 style="background:${ZCOL[i%ZCOL.length]}"><i>${i+1}</i>${esc(x.h)}</h3><div class="zbody">${x.it.join('').replace(/(<li>[\s\S]*?<\/li>)+/g,g=>'<ul>'+g+'</ul>')}</div></section>`).join('')}}
-const ZPROMPT=(ctx,part)=>`${ROLE}\nErstelle aus dem Unterrichtsmaterial unten einen übersichtlichen Lernzettel${part}. Benutze NUR diese Zeilenarten:\n## Überschrift eines Themenabschnitts\n- kurzer Stichpunkt, wichtige **Fachbegriffe** fett\nDEF: Begriff = kurze Erklärung in einem Satz\nBSP: kurzes Beispiel (nur wenn im Material eines steht)\nMERKE: der wichtigste Satz des Abschnitts\nRegeln: Nur Inhalte aus dem Material, nichts erfinden, nichts weglassen, was prüfungsrelevant ist. Fachbegriffe exakt aus dem Material übernehmen. Kurz und klar. Keine Einleitung, kein Schlusssatz.\n\nMATERIAL:\n${ctx}`;
+const ZPROMPT=(ctx,part)=>`${ROLE}\nErstelle aus dem Unterrichtsmaterial unten einen übersichtlichen Lernzettel${part}. Benutze NUR diese Zeilenarten:\n## Überschrift eines Themenabschnitts\n- kurzer Stichpunkt, wichtige **Fachbegriffe** fett\nDEF: Begriff = kurze Erklärung in einem Satz\nBSP: kurzes Beispiel (nur wenn im Material eines steht)\nMERKE: der wichtigste Satz des Abschnitts\nRegeln: Übernimm die Aussagen möglichst wörtlich aus dem Material und kürze sie nur. Erfinde KEINE eigenen Definitionen oder Erklärungen: DEF nur, wenn das Material den Begriff erklärt. Lass nichts weg, was prüfungsrelevant ist. Fachbegriffe exakt aus dem Material übernehmen. Schreib DEF:, BSP: und MERKE: immer am Zeilenanfang, ohne Spiegelstrich und ohne Fettdruck. Keine Einleitung, kein Schlusssatz.\n\nMATERIAL:\n${ctx}`;
 function ruleNote(name,t){const out=['# '+name];const blocks=t.split(/\[(?:Folie|Seite) \d+\]\n?/).filter(b=>b.trim());
  for(const b of blocks.length>1?blocks:[t]){const ls=b.split('\n').map(x=>x.trim()).filter(x=>x&&!/^Notizen:/.test(x));if(!ls.length)continue;out.push('## '+(ls[0].length<=80?ls[0]:'Abschnitt'));for(const l of ls.slice(1,14)){const c=l.replace(/^[•\-–*▪●◦·]\s*/,'');const m=c.match(/^([^:=]{2,45}?)\s*(?::|=| – )\s*(.{6,})$/);out.push(/^(bsp|beispiel)\b/i.test(c)?'BSP: '+c.replace(/^(bsp|beispiel)\.?:?\s*/i,''):m?'DEF: '+m[1]+' = '+m[2]:'- '+c)}}
  return out.join('\n')}
