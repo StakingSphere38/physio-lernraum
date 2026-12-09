@@ -597,7 +597,7 @@ const doInst=async()=>{if(instEv){instEv.prompt();const r=await instEv.userChoic
 $('#instBtn').onclick=doInst;$('#instGo').onclick=doInst;$('#instX').onclick=()=>{lsSet('pl_inst_x','1');instBar()};instBar();
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 // Update-Hinweis: läuft eine ältere Version (z. B. installierte App lange offen), Knopf zum Neuladen zeigen
-const APP_V='physio-lernraum-v69';
+const APP_V='physio-lernraum-v70';
 async function chkUpd(){try{const t=await(await fetch('sw.js',{cache:'no-store'})).text();const v=(t.match(/physio-lernraum-v\d+/)||[])[0];if(v&&v!==APP_V&&+v.split('-v')[1]>+APP_V.split('-v')[1]){let b=document.getElementById('updBar');if(!b){b=document.createElement('div');b.id='updBar';b.className='updbar';b.innerHTML='<span>Es gibt eine neue Version der App.</span><button id="updGo">Jetzt aktualisieren</button>';document.body.appendChild(b);b.querySelector('#updGo').onclick=async()=>{if(S.busy&&!confirm('Die KI arbeitet gerade. Trotzdem jetzt aktualisieren?'))return;try{const r=await navigator.serviceWorker?.getRegistration();await r?.update()}catch(e){}location.reload()}}}}catch(e){}}
 setTimeout(chkUpd,4000);setInterval(chkUpd,5*60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)chkUpd()});
 
@@ -781,9 +781,16 @@ function tcase(t){return t.split(' ').map((w,i)=>{if(!/[A-ZÄÖÜ]{2}/.test(w)||
 const capsLine=t=>{const L=t.replace(/[^A-Za-zÄÖÜäöüß]/g,'');return L.length>=4&&L.replace(/[^A-ZÄÖÜ]/g,'').length/L.length>.75};
 const cleanHead=(h,num=1)=>{h=h.replace(/[\s,:;–-]+$/,'').trim();if(!capsLine(h)){h=leadCaps(h);return num?h.replace(/^\s*\d{1,2}\s*[.)]?\s+(?=\D)/,''):h}return tcase(h.replace(/^\s*\d{1,2}\s*[.)]?\s+(?=\D)/,'').split(' ').map((w,i)=>i&&TSMALL.has(w.toLowerCase())?w.toLowerCase():w).join(' '))};
 const leadCaps=b=>b.replace(/^((?:[A-ZÄÖÜ][A-ZÄÖÜ-]{4,}\s+)*[A-ZÄÖÜ][A-ZÄÖÜ-]{4,})(?=[\s:(]|$)/,x=>tcase(x));
-function tidyNote(text){const out=[];
+// Abgeschnittene Überschriften („Erbliche“, „Relevanz für“) aus den Unterlagen vervollständigen
+const HEND=/\s(für|von|der|die|das|des|den|dem|und|oder|mit|bei|zur|zum|im|in|als|auf|nach|durch|gegen|ohne|über|unter)$/i;
+function headIncomplete(h){h=h.trim();return HEND.test(' '+h)||/-$/.test(h)||(!/\s/.test(h)&&/^[A-ZÄÖÜ][a-zäöüß]+(liche|ische|ielle|elle|ale|ive|ige)$/.test(h))}
+function completeHead(h,src){{const w=h.trim().split(/\s+/);if(w.length>=2){const l=w[w.length-1];if(/^[a-zäöüß]{2,5}$/.test(l)&&w[w.length-2].toLowerCase().includes(l))h=w.slice(0,-1).join(' ')}}if(!src||!headIncomplete(h)||HEND.test(' '+h.trim()))return h;const cnt={};
+ const re=new RegExp(h.trim().replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\s+/g,'[\\s-]+')+'[\\s:]+()([A-ZÄÖÜ][a-zäöüß-]{3,}|[A-ZÄÖÜ]{4,})','gi');
+ for(const m of src.matchAll(re)){const w=tcase(m[2]).replace(/^./,c=>c.toUpperCase());if(/^[A-ZÄÖÜ]/.test(m[2])){const k=(m[1]?m[1].toLowerCase()+' ':'')+(w===w.toUpperCase()?w[0]+w.slice(1).toLowerCase():w);cnt[k]=(cnt[k]||0)+1}}
+ const best=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0];return best?h.trim()+' '+best[0]:h}
+function tidyNote(text,src=''){const out=[];
  for(let l of String(text||'').split('\n')){let m=l.match(/^(#{1,3})\s+(.*)$/);
-  if(m){const h=cleanHead(m[2].replace(/auf\s+einen\s+bli\s*ck/i,'Auf einen Blick'),m[1].length<3);if(h)out.push(m[1]+' '+h);continue}
+  if(m){const h=cleanHead(m[2].replace(/auf\s+einen\s+bli\s*ck/i,'Auf einen Blick'),m[1].length<3);if(h)out.push(m[1]+' '+completeHead(h,src));continue}
   if(/^%%p /.test(l)||!l.trim()){out.push(l);continue}
   m=l.match(/^(\s*(?:[-•→]\s*)?)(.*)$/);let pre=m[1],b=m[2];
   // Texterkennung verschluckt oft das „z.“ von „z. B.“
@@ -803,10 +810,11 @@ function tidyNote(text){const out=[];
  // Abschnitte ohne echten Inhalt (Titelfolie, nur Überschriften) weglassen
  const res=[];let sec=null;const flush=()=>{if(!sec)return;
   // Zwischenüberschriften ohne Inhalt darunter und doppelte Zeilen weglassen
+  if(headIncomplete(sec[0].slice(3))){const j=sec.findIndex((x,i)=>i&&x.trim()&&!/^%%p /.test(x));if(j>0){const b=sec[j].replace(/^\s*(?:[-•→]\s*)?/,'').replace(/\*\*/g,'').trim();if(/^[A-ZÄÖÜ][\wäöüß-]+(\s[\wäöüß-]+)?$/.test(b)){sec[0]+=' '+b;sec.splice(j,1)}}}
   sec=sec.filter((x,i)=>!(/^###\s/.test(x)&&(i+1>=sec.length||/^#{2,3}\s/.test(sec[i+1])||sec[i+1]===x))&&!(i&&x.trim()&&x===sec[i-1]));
   {const mk=sec.find(x=>/^MERKE:/i.test(x)),c=mk&&mk.replace(/^MERKE:\s*/i,'').replace(/\*\*/g,'').trim();if(c)sec=sec.filter(x=>x===mk||x.replace(/^\s*(?:[-•→]\s*)?/,'').replace(/\*\*/g,'').trim()!==c)}if(/^## Abschnitt \d+$/.test(sec[0])){const j=sec.findIndex(x=>/^###\s/.test(x));if(j>0){sec[0]='## '+sec[j].slice(4);sec.splice(j,1)}else{const d=sec.map(x=>(x.match(/^\s*(?:[-•→]\s*)?DEF:\s*(.+?)\s*(?:=|:)/)||x.match(/\*\*([^*]{4,40})\*\*/)||[])[1]).filter(Boolean);const up=x=>{x=x.replace(/\*\*/g,'').trim();return x[0].toUpperCase()+x.slice(1)};if(d.length>=2)sec[0]='## '+d.slice(0,3).map(up).join(', ');else if(d.length)sec[0]='## '+up(d[0])}}const body=sec.filter(x=>!/^(#{1,3}\s|%%p )/.test(x)&&x.trim());if(body.some(x=>x.replace(/^\s*[-•→]\s*|^(DEF|BSP|MERKE):\s*/,'').split(/\s+/).length>=4))res.push(...sec);sec=null};
  for(const l of out){if(/^#\s/.test(l)){flush();res.push(l)}else if(/^##\s/.test(l)){flush();sec=[l]}else if(sec)sec.push(l);else res.push(l)}flush();
- for(let i=0;i<res.length;i++)if(/^# Abschnitt \d+$/.test(res[i])){const n=res.slice(i+1).find(x=>/^#{1,2}\s/.test(x));if(n&&/^##\s/.test(n))res[i]='# '+n.slice(3)}
+ for(let i=0;i<res.length;i++)if(/^# Abschnitt \d+$/.test(res[i])||/^# /.test(res[i])&&headIncomplete(res[i].slice(2))){const n=res.slice(i+1).find(x=>/^#{1,2}\s/.test(x));if(n&&/^##\s/.test(n))res[i]='# '+n.slice(3)}
  return res.join('\n')}
 function splitSheets(text){const sh=[];let cur=null;for(const l of String(text||'').split('\n')){if(/^#\s/.test(l)){cur={title:l.slice(2).trim(),lines:[l]};sh.push(cur)}else{if(!cur){cur={title:'',lines:[]};sh.push(cur)}cur.lines.push(l)}}return sh.filter(x=>x.lines.some(l=>/^##\s/.test(l)||l.trim()&&!/^#/.test(l))).map(x=>({title:x.title,text:x.lines.join('\n'),heads:x.lines.filter(l=>/^##\s/.test(l)).map(l=>l.replace(/^##\s*/,''))}))}
 async function selText(){let t='';for(const id of S.sel){const m=S.mats.find(x=>x.id===id);if(m)t+='\n\n'+await matText(m)}return t}
@@ -1080,7 +1088,7 @@ const fname=t=>String(t||'Lernzettel').replace(/[\\/:*?"<>|]+/g,' ').replace(/\s
 async function openZettel(id){S.zettel=id;S.sheet=null;location.hash='zettel';const m=S.mats.find(x=>x.id===id),B=$('#zBox');let n=await S.store.get('notes',id).catch(()=>null);
  const draw=async()=>{let sheets=[],src='',meta='';
   if(!n){B.innerHTML=`<button class="ghost noprint" id="zBack">← Zurück</button><div class="zhead"><h2>${esc(m.name)}</h2><p>Noch keine Lernzettel. Die ${S.ai?'KI':'App'} macht aus der Unterlage kurze Lernzettel im Heft-Stil: ein Zettel pro Thema, mit Stichpunkten, Beispielen und Merksätzen.</p></div><button id="zMake" style="width:100%">Lernzettel erstellen</button>${S.ai?'':'<p class="mute small">Ohne KI werden die Zettel aus der Folienstruktur gebaut. Mit der App-eigenen KI (unter „Mehr“) werden sie deutlich besser.</p>'}`}
-  else{src=n.ai==='none'?'':await matText(m);sheets=splitSheets(tidyNote(n.text));meta=`${new Date(n.created).toLocaleDateString('de-DE')}${n.ai!=='none'?' · von der KI erstellt, „bitte prüfen“ = steht so nicht eindeutig in der Unterlage':''}`;
+  else{src=n.ai==='none'?'':await matText(m);sheets=splitSheets(tidyNote(n.text,src||''));meta=`${new Date(n.created).toLocaleDateString('de-DE')}${n.ai!=='none'?' · von der KI erstellt, „bitte prüfen“ = steht so nicht eindeutig in der Unterlage':''}`;
    const paper=(sh,k,extra='')=>{const r=renderNote(sh.text,src);return`<div class="zt paper mz ${extra}" data-sheet="${k}"><div class="zhead"><h2>${esc(r.title||sh.title||m.name)}</h2><p>Lernzettel ${k+1} von ${sheets.length} · ${esc(m.name)} · ${meta}</p></div>${r.html||'<p>Leer.</p>'}</div>`};
    if(sheets.length>1&&S.sheet==null){
     B.innerHTML=`<div class="ztool noprint"><button class="ghost" id="zBack">← Zurück</button><div class="row"><button id="zAll">⬇ Alle als PDF</button><button class="ghost" id="zRe">Neu erstellen</button><button class="ghost" id="zDelAll">🗑 Löschen</button></div></div>
