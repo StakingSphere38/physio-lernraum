@@ -115,6 +115,7 @@ body.zmode .top,body.zmode nav{display:none!important}body.zmode main{padding-to
 @media (max-width:600px){.paper.mz{font-size:17px}.mz .zhead h2{font-size:27px}.msec h3{font-size:20px}}
 .ztool{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;padding:10px 4px;background:var(--bg);border-bottom:1px solid var(--line);margin-bottom:6px}
 .zdesk{background:light-dark(#dfe5e8,#111618);margin:0 -16px;padding:18px 12px 40px;min-height:90vh}
+.updbar{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:70;background:#0f4c5c;color:#fff;border-radius:12px;padding:10px 14px;display:flex;gap:12px;align-items:center;box-shadow:0 6px 20px rgba(0,0,0,.25);max-width:94vw}.updbar button{background:#fff;color:#0f4c5c;font-weight:700}
 .stopbtn{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;background:#c0392b;color:#fff;font-weight:700;border:0;border-radius:999px;padding:12px 26px;box-shadow:0 6px 20px rgba(0,0,0,.25)}.stopbtn[hidden]{display:none}
 .paper{box-sizing:border-box;color-scheme:light;background:#fff;color:#1d2b30;max-width:820px;margin:0 auto;padding:36px 40px;box-shadow:0 6px 28px rgba(0,0,0,.18);border-radius:6px}
 @media (max-width:600px){.paper{padding:18px 14px}.zdesk{padding:10px 4px 30px}}
@@ -532,6 +533,10 @@ addEventListener('appinstalled',()=>{instEv=null;lsSet('pl_inst_x','1');instBar(
 const doInst=async()=>{if(instEv){instEv.prompt();const r=await instEv.userChoice.catch(()=>null);instEv=null;$('#instBtn').hidden=true;if(r?.outcome==='accepted')lsSet('pl_inst_x','1');instBar()}};
 $('#instBtn').onclick=doInst;$('#instGo').onclick=doInst;$('#instX').onclick=()=>{lsSet('pl_inst_x','1');instBar()};instBar();
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+// Update-Hinweis: läuft eine ältere Version (z. B. installierte App lange offen), Knopf zum Neuladen zeigen
+const APP_V='physio-lernraum-v62';
+async function chkUpd(){try{const t=await(await fetch('sw.js',{cache:'no-store'})).text();const v=(t.match(/physio-lernraum-v\d+/)||[])[0];if(v&&v!==APP_V&&+v.split('-v')[1]>+APP_V.split('-v')[1]){let b=document.getElementById('updBar');if(!b){b=document.createElement('div');b.id='updBar';b.className='updbar';b.innerHTML='<span>Es gibt eine neue Version der App.</span><button id="updGo">Jetzt aktualisieren</button>';document.body.appendChild(b);b.querySelector('#updGo').onclick=async()=>{if(S.busy&&!confirm('Die KI arbeitet gerade. Trotzdem jetzt aktualisieren?'))return;try{const r=await navigator.serviceWorker?.getRegistration();await r?.update()}catch(e){}location.reload()}}}}catch(e){}}
+setTimeout(chkUpd,4000);setInterval(chkUpd,5*60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)chkUpd()});
 
 // ---------- KI-Helfer ----------
 const NOAI='Die KI ist noch nicht eingerichtet. Tippe unten auf „Mehr“ und lade die App-eigene KI herunter, oder nutze die Funktionen ohne KI.';
