@@ -2,7 +2,7 @@
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0f4c5c"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Physio-Lernraum"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Physio-Lernraum</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Inter:wght@400;500;600&family=Kalam:wght@400;700&family=Patrick+Hand&display=swap" rel="stylesheet">
 <style>
 /* VOICE: freundlich, ruhig, klar wie ein gutes Lehrbuch der Physiotherapie
    IDEA: ein Karteikasten im Behandlungsraum: Unterlagen rein, Karten raus, üben
@@ -89,6 +89,24 @@ dialog::backdrop{background:#0008}
 body.zmode .top,body.zmode nav{display:none!important}body.zmode main{padding-top:0}
 .instbar{display:flex;gap:12px;align-items:center;border:2px solid var(--co)}
 @media (max-width:600px){.top>p{display:none}}
+
+/* Lernzettel im Heft-Stil: Karopapier, Marker-Überschriften, Pfeile, Bsp: */
+.paper.mz{background-color:#fff;background-image:linear-gradient(#e6edf3 1px,transparent 1px),linear-gradient(90deg,#e6edf3 1px,transparent 1px);background-size:24px 24px;font-family:"Patrick Hand",Inter,sans-serif;font-size:19px;line-height:1.45;color:#22313a}
+.mz .zhead{background:none;color:#22313a;padding:0 0 6px;border-radius:0;margin:0 0 14px}
+.mz .zhead h2{font:700 34px/1.2 Kalam,"Patrick Hand",cursive;margin:0;display:inline;background:#c9dcf7;padding:0 8px;border-radius:4px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.mz .zhead p{font:14px Inter;color:#6a7a83;margin:10px 0 0}
+.msec{margin:0 0 20px;break-inside:avoid-page}
+.msec h3{font:700 22px/1.3 Kalam,"Patrick Hand",cursive;margin:0 0 6px;color:#22313a}
+.msec h3 span{background:var(--hl,#d6e4fb);padding:0 6px;border-radius:4px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.mz p,.mz li{margin:2px 0}.mz ul{margin:2px 0 2px 34px;padding:0;list-style:none}.mz li::before{content:"•";margin:0 10px 0 -18px;color:#5b6b75}
+.marr{padding-left:30px;text-indent:-30px}.marr::before{content:"→";display:inline-block;width:30px;text-indent:0;color:#3a5a8a;font-weight:700}
+.mtag{background:var(--hl,#d6e4fb);border-radius:4px;padding:0 5px;margin-right:6px;font-weight:700}
+.mmerke{border:2px solid #f08a6c;border-radius:10px;padding:4px 10px;margin:8px 0 4px;background:#fff6f2}.mmerke .mtag{background:#ffd3c4}
+.mz mark{background:#fff1a6;color:inherit;padding:0 3px;border-radius:3px;font-weight:700}
+.msub{font:700 18px Kalam,"Patrick Hand",cursive;text-decoration:underline;text-decoration-color:#9db7de;text-underline-offset:4px;margin:8px 0 2px}
+.mz .zchips{margin:4px 0 4px 30px}.mz .zchips li{background:#fff;border:1.5px solid #b9cbe3;font-size:17px}.mz .zchips li::before{content:none}
+.mz .zchk{font-size:11px}
+@media (max-width:600px){.paper.mz{font-size:17px}.mz .zhead h2{font-size:27px}.msec h3{font-size:20px}}
 .ztool{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;padding:10px 4px;background:var(--bg);border-bottom:1px solid var(--line);margin-bottom:6px}
 .zdesk{background:light-dark(#dfe5e8,#111618);margin:0 -16px;padding:18px 12px 40px;min-height:90vh}
 .paper{color-scheme:light;background:#fff;color:#1d2b30;max-width:820px;margin:0 auto;padding:36px 40px;box-shadow:0 6px 28px rgba(0,0,0,.18);border-radius:6px}
@@ -524,6 +542,20 @@ function noteBlocks(t,size=1100){const bl=[];let cur=null,key='';for(const s of 
 function verify(t,src){return splitS(t).filter(x=>{if(!x.trim())return false;const nums=x.match(/\d+(?:[.,]\d+)?/g)||[];if(nums.some(n=>!src.includes(n)&&!src.includes(n.replace('.',','))&&!src.includes(n.replace(',','.'))))return false;const l=src.toLowerCase();if((x.match(/(?<![\wäöüß])[A-ZÄÖÜ][a-zäöüß-]{7,}/g)||[]).some(w=>!l.includes(w.toLowerCase().slice(0,Math.max(6,w.length-4)))))return false;return factScore(x,src)>=.6}).join(' ')}
 const ZBLOCK=ctx=>`${ROLE}\n${GLOSSAR}\nUnten steht ein Ausschnitt aus Unterrichtsfolien. Schreib dazu für einen Lernzettel genau diese drei Zeilen:\nTITEL: Überschrift (2 bis 6 Wörter)\nERKL: 3 bis 4 ganze, einfache Sätze, die den Inhalt erklären wie eine gute Lehrerin: Was ist das, wie funktioniert es, wie hängen die Punkte zusammen. Nutze die Fakten, Zahlen und Fachbegriffe aus dem Material.\nMERKE: ein konkreter Satz mit dem wichtigsten Fakt zum Auswendiglernen\n\nSo sieht eine gute Antwort aus (anderes Thema):\nTITEL: Menisken des Kniegelenks\nERKL: Die Menisken sind zwei Knorpelscheiben zwischen Oberschenkel und Schienbein. Sie vergrößern die Kontaktfläche und verteilen so den Druck. Der Innenmeniskus ist C-förmig und mit dem Innenband verwachsen. Deshalb ist er weniger beweglich und wird häufiger verletzt.\nMERKE: Der Innenmeniskus ist mit dem Innenband verwachsen und deshalb häufiger verletzt.\n\nVerboten: "Das Material beschreibt", "Diese Informationen sind wichtig", allgemeine Sätze ohne Fakt. Keine erfundenen Wörter, nur Fakten aus dem Material. Keine weiteren Zeilen.\n\nMATERIAL:\n${ctx}`;
 const ZCHECK=(ctx,erkl)=>`${ROLE}\n${GLOSSAR}\nPrüfe die ERKLÄRUNG Satz für Satz gegen das MATERIAL. Achte besonders auf vertauschte Begriffe (z. B. schnell/langsam, Typ I/Typ II, konzentrisch/exzentrisch, medial/lateral), falsche Zahlen und Wörter, die es nicht gibt. Gib die korrigierte Erklärung aus: 3 bis 4 ganze, einfache Sätze, nur Fakten aus dem Material. Schreib nichts anderes, keine Einleitung.\n\nMATERIAL:\n${ctx}\n\nERKLÄRUNG:\n${erkl}`;
+const ZKURZ=ctx=>`${ROLE}\n${GLOSSAR}\nMach aus dem Folien-Ausschnitt unten einen KURZEN Lernzettel-Abschnitt, wie eine gute Schülerin ihn ins Heft schreibt. Genau dieses Format:\nTITEL: Überschrift (2 bis 6 Wörter)\n→ Kernaussage in einem kurzen Satz\n- Stichpunkt (höchstens 12 Wörter)\n- weitere Stichpunkte, insgesamt 2 bis 5\nBSP: kurzes Beispiel (nur wenn es im Material steht)\nMERKE: der wichtigste Fakt in wenigen Wörtern\nMarkiere in jeder Zeile das wichtigste Fachwort mit **Sternchen**. Keine ganzen Absätze, keine Einleitung, nur Fakten aus dem Material, Fachbegriffe exakt übernehmen.\n\nSo sieht es aus (anderes Thema):\nTITEL: Prinzip der Anfangskraft\n→ Eine **Gegenbewegung** vor der eigentlichen Bewegung verbessert die Beschleunigung.\n- wirkt nur bei **flüssigem Übergang**\n- nutzt die Vordehnung des Muskels\nBSP: vor dem **Sprung** in die Knie gehen\nMERKE: erst ausholen, dann **flüssig** beschleunigen\n\nMATERIAL:\n${ctx}`;
+const ZKCHECK=(ctx,sec)=>`${ROLE}\n${GLOSSAR}\nPrüfe den LERNZETTEL-ABSCHNITT Zeile für Zeile gegen das MATERIAL. Korrigiere vertauschte Begriffe (z. B. schnell/langsam, Typ I/Typ II, konzentrisch/exzentrisch), falsche Zahlen und erfundene Wörter. Lösche Zeilen, die nicht im Material stehen. Gib den korrigierten Abschnitt im GLEICHEN Format aus (TITEL:, →, -, BSP:, MERKE:), sonst nichts.\n\nMATERIAL:\n${ctx}\n\nLERNZETTEL-ABSCHNITT:\n${sec}`;
+function parseKurz(t){const out={titel:'',lines:[]};for(let l of String(t||'').split('\n')){l=l.trim().replace(/^\*\*(TITEL|BSP|MERKE)\*\*/i,'$1').replace(/^\*\*(TITEL|BSP|MERKE)\s*:\s*\*\*/i,'$1:');if(!l)continue;let m;
+  if(m=l.match(/^TITEL\s*:\s*(.+)/i)){out.titel=m[1].replace(/["„“*]/g,'').trim().slice(0,70);continue}
+  if(m=l.match(/^(?:→|->|=>|ERKL\w*\s*:)\s*(.+)/i))out.lines.push('→ '+m[1]);
+  else if(m=l.match(/^(?:BSP|Beispiel)\s*:\s*(.+)/i))out.lines.push('BSP: '+m[1]);
+  else if(m=l.match(/^MERKE\s*:\s*(.+)/i))out.lines.push('MERKE: '+m[1]);
+  else if(m=l.match(/^(?:[-•*]|\d+[.)])\s+(.+)/))out.lines.push('- '+m[1]);
+  else if(l.length<160&&!/^(MATERIAL|LERNZETTEL|Hier|Gerne|Korrigiert)/i.test(l))out.lines.push('- '+l)}
+ out.lines=out.lines.map(x=>x.replace(/\*\*\s*$/,'')).filter(x=>!FLUFF.test(x.replace(/^(→|-|BSP:|MERKE:)\s*/,''))).slice(0,8);return out}
+const lineBody=l=>l.replace(/^(→|-|BSP:|MERKE:|DEF:)\s*/,'');
+// Kurzfassung einer Folienzeile für den Lernzettel ohne KI
+function kurz(l){let c=l;if(c.length>120){const k=c.slice(0,120).search(/[;:]\s|,\s(?=\S{6,})|\s[–-]\s/);c=k>=40?c.slice(0,k):c.split(/(?<=[.!?])\s/)[0];if(c.length>140)c=c.slice(0,c.lastIndexOf(' ',130))+' …'}return c}
+function markTerms(l,title){const ws=(title||'').match(/[A-Za-zÄÖÜäöüß-]{6,}/g)||[];if(/\*\*/.test(l)||!ws.length)return l;for(const w of ws){const st=w.slice(0,Math.max(6,w.length-3));const re=new RegExp('(^|[\\s(])('+st.replace(/[-]/g,'\\-')+'[A-Za-zÄÖÜäöüß-]*)','i');if(re.test(l))return l.replace(re,'$1**$2**')}return l}
 const splitS=t=>{const out=[];for(const p of String(t||'').split(/(?<=[.!?])\s+(?=[A-ZÄÖÜ„"(])/)){if(out.length&&/(?:^|[\s(])(ca|z|B|d|h|bzw|u|a|vgl|M|Mm|Nr|etc|ggf|evtl|inkl|max|min|s|o|Abb|bspw|sog|usw|Std|Min)\.$/i.test(out[out.length-1]))out[out.length-1]+=' '+p;else out.push(p)}return out};
 // Häufig verwechselte Fachkürzel: kleine Modelle raten sonst (z. B. „ST = schnell“)
 const GLOSSAR='Wichtige Fachkürzel (nicht verwechseln): ST, STO, SO = slow twitch = LANGSAME, ausdauernde Fasern (Typ I). FT, FTO, FTG, FF = fast twitch = SCHNELLE Fasern (Typ IIa/IIx). konzentrisch = Muskel wird kürzer, exzentrisch = Muskel wird länger, isometrisch = gleiche Länge. Agonist = Spieler, Antagonist = Gegenspieler. medial = zur Mitte, lateral = zur Seite. proximal = rumpfnah, distal = rumpffern. Flexion = Beugung, Extension = Streckung, Abduktion = Abspreizen, Adduktion = Heranführen. Innervation = Nervenversorgung. ATP = Energieträger, Ca²⁺ = Kalzium.';
@@ -532,9 +564,11 @@ const unfluff=t=>splitS(t).filter(x=>x&&!FLUFF.test(x)).join(' ');
 function parseBlock(t){const g=k=>{const m=t.match(new RegExp('^\\s*[-*]?\\s*\\**'+k+'\\**\\s*:\\s*\\**\\s*(.+)$','im'));return m?m[1].replace(/\*\*$/,'').trim():''};
  let erkl=g('ERKL(?:ÄRUNG|AERUNG)?');if(!erkl){const p=t.split('\n').map(x=>x.trim()).filter(x=>x.length>60&&!/^(TITEL|MERKE)/i.test(x));erkl=p.join(' ')}
  return{titel:g('TITEL').replace(/["„“]/g,'').slice(0,70),erkl:unfluff(erkl.replace(/\*\*\s*$/,'')).slice(0,900),merke:unfluff(g('MERKE').replace(/\*\*\s*$/,'')).slice(0,300)}}
-function ruleNote(name,t){const out=['# '+name],seen=new Set();
- for(const s of slides(t)){const td=s.title&&defOf(s.title);const ls=slideLines(s).filter(l=>{const k=l.toLowerCase().replace(/[^a-zäöüß0-9]/g,'');if(k.length<3||seen.has(k))return false;seen.add(k);return true});
-  if(!ls.length&&!(td&&td.term))continue;const h=s.title||'Abschnitt';if(out.length>1&&out[out.length-1-0]&&seen.has('h'+h)&&!(td&&td.term)){out.push(...ls);continue}seen.add('h'+h);out.push('## '+h);if(td&&td.term)out.push('DEF: '+td.term+' = '+td.expl);out.push(...ls)}
+function ruleNote(name,t){const out=['# '+name],seen=new Set();let last='';
+ for(const sl of slides(t)){const td=sl.title&&defOf(sl.title);let ls=slideLines(sl).filter(l=>{const k=l.toLowerCase().replace(/[^a-zäöüß0-9]/g,'');if(k.length<3||seen.has(k))return false;seen.add(k);return true});
+  if(td&&td.term)ls.unshift('DEF: '+td.term+' = '+td.expl);if(!ls.length)continue;
+  const shortList=ls.filter(l=>l.replace(/^\s*-\s*/,'').split(' ').length<=3).length>=ls.length*.7;ls=ls.slice(0,shortList?14:6).map((l,i)=>{if(/^(DEF|BSP|MERKE):/.test(l))return l.replace(/^(BSP|MERKE): (.*)$/,(a,b,c)=>b+': '+kurz(c));const c=kurz(l.replace(/^\s*-\s*/,''));return(i===0&&c.split(' ').length>=5?'→ ':'- ')+markTerms(c,sl.title)});
+  const h=sl.title||'Abschnitt';if(h!==last){out.push('## '+h);last=h}out.push(...ls)}
  return out.join('\n')}
 async function selText(){let t='';for(const id of S.sel){const m=S.mats.find(x=>x.id===id);if(m)t+='\n\n'+await matText(m)}return t}
 function ruleSummary(name,text,k=12){const ss=sents(text),f=tf(text);const titles=slides(text).map(x=>x.title).filter((v,i,a)=>v&&a.indexOf(v)===i&&v.length<=60&&!/[.!?]$/.test(v));
@@ -719,41 +753,42 @@ $('#chat').addEventListener('click',e=>{const b=e.target.closest('[data-g]');if(
 const ZCOL=['#0f4c5c','#e0603f','#6a4bb6','#b7791f','#2b7a78','#b83280'];
 function factScore(t,src){const ws=(t.toLowerCase().replace(/\*\*|^(def|bsp|merke)\s*:/g,'').match(WRE)||[]).filter(w=>!STOP.has(w)&&w.length>=4);if(ws.length<2)return 1;const l=src.toLowerCase();return ws.filter(w=>l.includes(w.slice(0,Math.max(5,w.length-3)))).length/ws.length}
 const inl=t=>esc(t).replace(/\*\*(.+?)\*\*/g,'<mark>$1</mark>');
+const MZCOL=['#cfe0fa','#fde9a3','#f9d0e3','#cdeed9','#e3d6f7','#ffd9c2'];
 function renderNote(text,src){const secs=[];let cur=null,title='';
  for(const raw of text.split('\n')){let l=raw.trim();if(!l)continue;let m;
-  {const k=l.replace(/^[-•*]\s+/,'').replace(/^\*\*(DEF|BSP|MERKE|ERKL|Beispiel)\*\*/i,'$1').replace(/^\*\*(DEF|BSP|MERKE|ERKL|Beispiel)\s*:\s*\*\*/i,'$1:');if(/^(DEF|BSP|MERKE|ERKL|Beispiel)\s*:/i.test(k))l=k}
+  {const k=l.replace(/^[-•*]\s+(?=(DEF|BSP|MERKE|ERKL|Beispiel)\b)/i,'').replace(/^\*\*(DEF|BSP|MERKE|ERKL|Beispiel)\*\*/i,'$1').replace(/^\*\*(DEF|BSP|MERKE|ERKL|Beispiel)\s*:\s*\*\*/i,'$1:');if(/^(DEF|BSP|MERKE|ERKL|Beispiel)\s*:/i.test(k))l=k}
   if(m=l.match(/^#\s+(.+)/)){title=m[1];continue}
-  if(cur&&(m=l.match(/^###\s*(.+)/))){cur.it.push(`<div class="zsub">${inl(m[1].replace(/\*\*/g,''))}</div>`);continue}
-  if(m=l.match(/^##\s*(.+)/)){cur={h:m[1].replace(/\*\*/g,''),it:[]};secs.push(cur);continue}
+  if(cur&&(m=l.match(/^###\s*(.+)/))){cur.it.push(`<div class="msub">${inl(m[1].replace(/\*\*/g,''))}</div>`);continue}
+  if(m=l.match(/^##\s*(.+)/)){cur={h:m[1].replace(/\*\*/g,'').replace(/^\d+[.)]\s*/,''),it:[]};secs.push(cur);continue}
   if(!cur){cur={h:'Überblick',it:[]};secs.push(cur)}
-  const chk=src&&factScore(l.replace(/^ERKL\w*\s*:/i,''),src)<(/^ERKL/i.test(l)?.5:.7)?'<span class="zchk" title="Steht so nicht eindeutig in deinen Unterlagen">bitte prüfen</span>':'';
-  if(m=l.match(/^ERKL\w*\s*:\s*(.+)/i))cur.it.push(`<div class="zerkl">${inl(m[1])}${chk}</div>`);
-  else if(m=l.match(/^MERKE\s*:\s*(.+)/i))cur.it.push(`<div class="zmerke">${inl(m[1])}${chk}</div>`);
-  else if(m=l.match(/^(?:BSP|Beispiel)\s*:\s*(.+)/i))cur.it.push(`<div class="zbsp">${inl(m[1])}${chk}</div>`);
-  else if(m=l.match(/^DEF\s*:\s*(.+?)\s*(?:=|:|–| - )\s*(.+)/i))cur.it.push(`<div class="zdef"><b>${inl(m[1].replace(/\*\*/g,''))}</b><span>${inl(m[2])}${chk}</span></div>`);
-  else if(m=l.match(/^[-•*→>]\s*(.+)/))cur.it.push(`<li>${inl(m[1])}${chk}</li>`);
-  else cur.it.push(`<p style="margin:6px 0">${inl(l)}${chk}</p>`)}
- return{title,html:secs.filter(x=>x.it.length).map((x,i)=>`<section class="zsec"><h3 style="background:${ZCOL[i%ZCOL.length]}"><i>${i+1}</i>${esc(x.h)}</h3><div class="zbody">${x.it.join('').replace(/(<li>[\s\S]*?<\/li>)+/g,g=>{const n=(g.match(/<li>/g)||[]).length,long=g.split('</li>').some(x=>x.replace(/<[^>]+>/g,'').length>32||/zchk/.test(x));return(n>=6&&!long?'<ul class="zchips">':'<ul>')+g+'</ul>'})}</div></section>`).join('')}}
+  const chk=src&&factScore(l.replace(/^(ERKL\w*|→|->)\s*:?/i,''),src)<(/^(ERKL|→|->)/i.test(l)?.5:.7)?'<span class="zchk" title="Steht so nicht eindeutig in deinen Unterlagen">bitte prüfen</span>':'';
+  if(m=l.match(/^(?:ERKL\w*\s*:|→|->|=>)\s*(.+)/i))cur.it.push(`<p class="marr">${inl(m[1])}${chk}</p>`);
+  else if(m=l.match(/^MERKE\s*:\s*(.+)/i))cur.it.push(`<p class="mmerke"><span class="mtag">Merke:</span>${inl(m[1])}${chk}</p>`);
+  else if(m=l.match(/^(?:BSP|Beispiel)\s*:\s*(.+)/i))cur.it.push(`<p><span class="mtag">Bsp:</span>${inl(m[1])}${chk}</p>`);
+  else if(m=l.match(/^DEF\s*:\s*(.+?)\s*(?:=|:|–| - )\s*(.+)/i))cur.it.push(`<p class="marr"><mark>${inl(m[1].replace(/\*\*/g,''))}</mark> = ${inl(m[2])}${chk}</p>`);
+  else if(m=l.match(/^[-•*]\s*(.+)/))cur.it.push(`<li>${inl(m[1])}${chk}</li>`);
+  else cur.it.push(`<p>${inl(l)}${chk}</p>`)}
+ return{title,html:secs.filter(x=>x.it.length).map((x,i)=>`<section class="msec" style="--hl:${MZCOL[i%MZCOL.length]}"><h3><span>${i+1}. ${esc(x.h)}</span></h3>${x.it.join('').replace(/(<li>[\s\S]*?<\/li>)+/g,g=>{const n=(g.match(/<li>/g)||[]).length,long=g.split('</li>').some(x=>x.replace(/<[^>]+>/g,'').length>32||/zchk/.test(x));return(n>=6&&!long?'<ul class="zchips">':'<ul>')+g+'</ul>'})}</section>`).join('')}}
 const ZPROMPT=(ctx,part)=>`${ROLE}\nErstelle aus dem Unterrichtsmaterial unten einen übersichtlichen Lernzettel${part}. Benutze NUR diese Zeilenarten:\n## Überschrift eines Themenabschnitts\n- kurzer Stichpunkt, wichtige **Fachbegriffe** fett\nDEF: Begriff = kurze Erklärung in einem Satz\nBSP: kurzes Beispiel (nur wenn im Material eines steht)\nMERKE: der wichtigste Satz des Abschnitts\nRegeln: Übernimm die Aussagen möglichst wörtlich aus dem Material und kürze sie nur. Erfinde KEINE eigenen Definitionen oder Erklärungen: DEF nur, wenn das Material den Begriff erklärt. Lass nichts weg, was prüfungsrelevant ist. Fachbegriffe exakt aus dem Material übernehmen. Schreib DEF:, BSP: und MERKE: immer am Zeilenanfang, ohne Spiegelstrich und ohne Fettdruck. Keine Einleitung, kein Schlusssatz.\n\nMATERIAL:\n${ctx}`;
 async function makeNote(m,btn){const raw=await matText(m),src=/\[(Folie|Seite) \d+\]/.test(raw)?cleanText(raw)||raw:raw;let text;
  if(!S.ai)text=ruleNote(m.name,src);
  else{const bl=noteBlocks(src,S.ai.ctx>=20000?5000:1100).slice(0,60),np=bl.length;
   // Zwischenstand speichern: bricht die KI ab, geht es beim nächsten Tippen ab dem letzten fertigen Block weiter
-  const did='draft_'+m.id,old=await S.store.get('notes',did).catch(()=>null);const res=old&&old.v===2&&old.chars===src.length?old.res:[];
+  const did='draft_'+m.id,old=await S.store.get('notes',did).catch(()=>null);const res=old&&old.v===3&&old.chars===src.length?old.res:[];
+  const big=S.ai.kind!=='local'||['gross','pc','profi'].includes(lsGet('pl_lm'));
   for(let k=res.length;k<np;k++){if(btn)btn.textContent=`KI schreibt … Teil ${k+1} von ${np}`;const ctx=bl[k].sl.map(s=>(s.title?s.title+'\n':'')+s.lines.join('\n')).join('\n\n').slice(0,S.ai.ctx>=20000?7000:2200);
-   let r={titel:'',erkl:'',merke:''};try{r=parseBlock((await ask(ZBLOCK(ctx),{max:S.ai.kind==='local'?420:700})).text);const big=S.ai.kind!=='local'||['gross','pc','profi'].includes(lsGet('pl_lm'));
-    if(big&&r.erkl){if(btn)btn.textContent=`KI prüft … Teil ${k+1} von ${np}`;try{const c=(await ask(ZCHECK(ctx,r.erkl),{max:400})).text.replace(/^\s*(ERKL\w*|Korrigiert\w*|Erklärung)\s*:\s*/i,'').replace(/\*\*/g,'').trim();if(c.length>=40&&!/^(ok|korrekt|alles richtig)\b/i.test(c))r.erkl=c.split('\n').filter(x=>x.trim()).join(' ').slice(0,900)}catch(e){if(/GPU|Grafik|neu starten/i.test(e.message||''))throw e}}
-    if(S.ai.kind==='local'){r.erkl=verify(r.erkl,ctx);r.merke=verify(r.merke,ctx);if(r.titel&&factScore(r.titel,ctx)<.5)r.titel=''}}catch(e){if(/GPU|Grafik|neu starten/i.test(e.message||''))throw e;console.warn('Block',k,e)}
-   res.push(r);await S.store.set('notes',did,{id:did,draft:true,v:2,chars:src.length,res});await new Promise(r=>setTimeout(r,S.ai.kind==='local'?800:100))}
-  const out=['# '+m.name],seen=new Set();bl.forEach((b,k)=>{const r=res[k]||{};const t0=b.sl[0].title;out.push('## '+(r.titel||t0||'Abschnitt '+(k+1)));if(r.erkl)out.push('ERKL: '+r.erkl);
-   b.sl.forEach((s,i)=>{const td=s.title&&defOf(s.title);const ls=slideLines(s).filter(l=>{const k=l.toLowerCase().replace(/[^a-zäöüß0-9]/g,'');if(k.length<3||seen.has(k))return false;seen.add(k);return true});
-    if(td&&td.term){const k='def'+td.term.toLowerCase();if(!seen.has(k)){seen.add(k);ls.unshift('DEF: '+td.term+' = '+td.expl)}}else if(ls.length&&s.title&&!seen.has('h'+s.title)&&(b.sl.length>1||r.titel&&r.titel!==s.title)){seen.add('h'+s.title);out.push('### '+s.title)}out.push(...ls)});
-   if(r.merke)out.push('MERKE: '+r.merke)});
+   let r={titel:'',lines:[]};try{r=parseKurz((await ask(ZKURZ(ctx),{max:S.ai.kind==='local'?380:600})).text);
+    if(big&&r.lines.length){if(btn)btn.textContent=`KI prüft … Teil ${k+1} von ${np}`;const c=parseKurz((await ask(ZKCHECK(ctx,['TITEL: '+r.titel,...r.lines].join('\n')),{max:420})).text);if(c.lines.length>=2)r={titel:c.titel||r.titel,lines:c.lines}}
+    if(S.ai.kind==='local'){r.lines=r.lines.filter(l=>verify(lineBody(l),ctx));if(r.titel&&factScore(r.titel,ctx)<.5)r.titel=''}}catch(e){if(/GPU|Grafik|neu starten/i.test(e.message||''))throw e;console.warn('Block',k,e)}
+   res.push(r);await S.store.set('notes',did,{id:did,draft:true,v:3,chars:src.length,res});await new Promise(r=>setTimeout(r,S.ai.kind==='local'?800:100))}
+  const out=['# '+m.name];bl.forEach((b,k)=>{const r=res[k]||{lines:[]};let ls=r.lines||[];
+   if(ls.filter(l=>!/^MERKE/.test(l)).length<2){const rn=ruleNote('',b.sl.map((s,i)=>`[Folie ${i+1}]\n`+(s.title?s.title+'\n':'')+s.lines.join('\n')).join('\n\n')).split('\n').filter(l=>l&&!/^#/.test(l));ls=[...rn.slice(0,5),...ls.filter(l=>/^MERKE/.test(l))]}
+   if(!ls.length)return;out.push('## '+(r.titel||b.sl[0].title||'Abschnitt '+(k+1)));out.push(...ls)});
   text=out.join('\n');await S.store.del('notes',did).catch(()=>{})}
  const n={id:m.id,mat:m.id,name:m.name,text,ai:S.ai?S.ai.kind:'none',created:Date.now()};await S.store.set('notes',m.id,n);return n}
 async function openZettel(id){S.zettel=id;location.hash='zettel';const m=S.mats.find(x=>x.id===id),B=$('#zBox');let n=await S.store.get('notes',id).catch(()=>null);
  const draw=async()=>{if(!n){B.innerHTML=`<button class="ghost noprint" id="zBack">← Zurück</button><div class="zhead"><h2>${esc(m.name)}</h2><p>Noch kein Lernzettel. Die ${S.ai?'KI':'App'} fasst die Unterlage übersichtlich zusammen: Abschnitte, Fachbegriffe, Definitionen, Beispiele und Merksätze.</p></div><button id="zMake" style="width:100%">Lernzettel erstellen</button>${S.ai?'':'<p class="mute small">Ohne KI wird der Lernzettel nur aus der Folienstruktur gebaut. Mit der App-eigenen KI (unter „Mehr“) wird er deutlich besser.</p>'}`;}
-  else{const src=await matText(m),r=renderNote(n.text,n.ai==='none'?'':src);B.innerHTML=`<div class="ztool noprint"><button class="ghost" id="zBack">← Zurück</button><div class="row"><button id="zPdf">⬇ Als PDF herunterladen</button><button class="sec" id="zPrint">Drucken</button><button class="ghost" id="zRe">Neu erstellen</button></div></div><div class="zdesk"><div class="zt paper" id="zPaper"><div class="zhead"><h2>${esc(r.title||m.name)}</h2><p>Lernzettel · ${new Date(n.created).toLocaleDateString('de-DE')}${n.ai!=='none'?' · von der KI erstellt, „bitte prüfen“ = steht so nicht eindeutig in der Unterlage':''}</p></div>${r.html||'<p>Der Lernzettel ist leer. Bitte neu erstellen.</p>'}</div></div>`}
+  else{const src=await matText(m),r=renderNote(n.text,n.ai==='none'?'':src);B.innerHTML=`<div class="ztool noprint"><button class="ghost" id="zBack">← Zurück</button><div class="row"><button id="zPdf">⬇ Als PDF herunterladen</button><button class="sec" id="zPrint">Drucken</button><button class="ghost" id="zRe">Neu erstellen</button></div></div><div class="zdesk"><div class="zt paper mz" id="zPaper"><div class="zhead"><h2>${esc(r.title||m.name)}</h2><p>Lernzettel · ${new Date(n.created).toLocaleDateString('de-DE')}${n.ai!=='none'?' · von der KI erstellt, „bitte prüfen“ = steht so nicht eindeutig in der Unterlage':''}</p></div>${r.html||'<p>Der Lernzettel ist leer. Bitte neu erstellen.</p>'}</div></div>`}
   $('#zBack').onclick=()=>{S.zettel=null;location.hash='unterlagen'};
   const mk=$('#zMake')||$('#zRe');if(mk)mk.onclick=e=>busy(e.target,'Erstelle …',async()=>{n=await makeNote(m,e.target);status('');await draw()});
   const pd=$('#zPdf');if(pd)pd.onclick=e=>busy(e.target,'PDF wird erstellt …',async()=>{await lib(H2P);const el=$('#zPaper'),fn=(m.name||'Lernzettel').replace(/[\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim().slice(0,80)+' - Lernzettel.pdf';
