@@ -95,7 +95,13 @@ body.zmode .top,body.zmode nav{display:none!important}body.zmode main{padding-to
 .mz .zhead{background:none;color:#22313a;padding:0 0 6px;border-radius:0;margin:0 0 14px}
 .mz .zhead h2{font:700 34px/1.2 Kalam,"Patrick Hand",cursive;margin:0;display:inline;background:#c9dcf7;padding:0 8px;border-radius:4px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .mz .zhead p{font:14px Inter;color:#6a7a83;margin:10px 0 0}
-.msec{margin:0 0 20px;break-inside:avoid-page}
+.msec{margin:0 0 16px;padding:10px 14px 12px;border:1.5px solid #d3dfea;border-radius:14px;background:rgba(255,255,255,.88);break-inside:avoid-page}
+.zsheets{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px;max-width:1000px;margin:0 auto}
+.ztile{display:flex!important;flex-direction:column;justify-content:flex-start;align-items:flex-start;text-align:left;color:#22313a;cursor:pointer;font:17px/1.35 "Patrick Hand",Inter,sans-serif;padding:16px 18px;min-height:170px;border:0;border-radius:8px;display:block;width:100%}
+.ztile:hover{transform:translateY(-2px);box-shadow:0 10px 30px rgba(0,0,0,.2)}
+.ztile b{font:700 21px/1.25 Kalam,cursive;display:inline;background:var(--hl);padding:0 6px;border-radius:4px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.ztile ul{margin:10px 0 0 18px;padding:0}.ztile li{margin:2px 0;color:#4b5b66}.ztile i{display:block;font:12px Inter;color:#7a8a93;margin-bottom:6px;font-style:normal}
+.zsheethead{max-width:1000px;margin:0 auto 14px}.zsheethead h2{margin:0}
 .msec h3{font:700 22px/1.3 Kalam,"Patrick Hand",cursive;margin:0 0 6px;color:#22313a}
 .msec h3 span{background:var(--hl,#d6e4fb);padding:0 6px;border-radius:4px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .mz p,.mz li{margin:2px 0}.mz ul{margin:2px 0 2px 34px;padding:0;list-style:none}.mz li::before{content:"•";margin:0 10px 0 -18px;color:#5b6b75}
@@ -570,6 +576,13 @@ function ruleNote(name,t){const out=['# '+name],seen=new Set();let last='';
   const shortList=ls.filter(l=>l.replace(/^\s*-\s*/,'').split(' ').length<=3).length>=ls.length*.7;ls=ls.slice(0,shortList?14:6).map((l,i)=>{if(/^(DEF|BSP|MERKE):/.test(l))return l.replace(/^(BSP|MERKE): (.*)$/,(a,b,c)=>b+': '+kurz(c));const c=kurz(l.replace(/^\s*-\s*/,''));return(i===0&&c.split(' ').length>=5?'→ ':'- ')+markTerms(c,sl.title)});
   const h=sl.title||'Abschnitt';if(h!==last){out.push('## '+h);last=h}out.push(...ls)}
  return out.join('\n')}
+// Lernzettel aufteilen: nur Abschnitte, die thematisch zusammengehören, kommen auf einen Zettel (gleiches Fachwort im Titel), höchstens 3 pro Zettel
+function sheetify(text){const secs=[];let cur=null;for(const l of String(text).split('\n')){if(/^#\s/.test(l))continue;let m=l.match(/^##\s+(.+)/);if(m){cur=/^(Gliederung|Inhalt|Inhaltsverzeichnis|Agenda|Übersicht|Lernziele|Ziele der Stunde|Literatur|Quellen|Fragen\??|Vielen Dank.*|Danke.*)$/i.test(m[1].trim())?{h:'',ls:[],skip:1}:{h:m[1],ls:[]};if(!cur.skip)secs.push(cur);continue}if(cur&&l.trim())cur.ls.push(l)}
+ const tok=h=>new Set((h.toLowerCase().match(/[a-zäöüß]{7,}/g)||[]).filter(w=>!/^(grundlagen|allgemein|definition|einteilung|übersicht|ueberblick|bedeutung|aufgaben|funktion|vorteile|nachteile|unterschiede|beispiele?)$/.test(w)).map(w=>w.slice(0,8)));
+ const sheets=[];for(const x of secs){const last=sheets[sheets.length-1],t=tok(x.h);const share=last&&[...t].some(w=>last.t.has(w));
+  if(last&&last.s.length<3&&(share||x.ls.length<=1&&last.s.length<2))last.s.push(x),t.forEach(w=>last.t.add(w));else sheets.push({s:[x],t})}
+ return sheets.map(sh=>{const title=sh.s.length>1?sh.s[0].h.replace(/\s*[-–:].*$/,'').trim()||sh.s[0].h:sh.s[0].h;return['# '+title,...sh.s.flatMap(x=>sh.s.length>1||x.h!==title?['## '+x.h,...x.ls]:['## '+x.h,...x.ls])].join('\n')}).join('\n')}
+function splitSheets(text){const sh=[];let cur=null;for(const l of String(text||'').split('\n')){if(/^#\s/.test(l)){cur={title:l.slice(2).trim(),lines:[l]};sh.push(cur)}else{if(!cur){cur={title:'',lines:[]};sh.push(cur)}cur.lines.push(l)}}return sh.filter(x=>x.lines.some(l=>/^##\s/.test(l)||l.trim()&&!/^#/.test(l))).map(x=>({title:x.title,text:x.lines.join('\n'),heads:x.lines.filter(l=>/^##\s/.test(l)).map(l=>l.replace(/^##\s*/,''))}))}
 async function selText(){let t='';for(const id of S.sel){const m=S.mats.find(x=>x.id===id);if(m)t+='\n\n'+await matText(m)}return t}
 function ruleSummary(name,text,k=12){const ss=sents(text),f=tf(text);const titles=slides(text).map(x=>x.title).filter((v,i,a)=>v&&a.indexOf(v)===i&&v.length<=60&&!/[.!?]$/.test(v));
  const sc=ss.map((x,i)=>{const ws=(x.toLowerCase().match(WRE)||[]).filter(w=>!STOP.has(w));return{i,x,v:ws.reduce((a,w)=>a+Math.log(1+(f[w]||0)),0)/Math.sqrt(ws.length+1)}});
@@ -771,7 +784,7 @@ function renderNote(text,src){const secs=[];let cur=null,title='';
  return{title,html:secs.filter(x=>x.it.length).map((x,i)=>`<section class="msec" style="--hl:${MZCOL[i%MZCOL.length]}"><h3><span>${i+1}. ${esc(x.h)}</span></h3>${x.it.join('').replace(/(<li>[\s\S]*?<\/li>)+/g,g=>{const n=(g.match(/<li>/g)||[]).length,long=g.split('</li>').some(x=>x.replace(/<[^>]+>/g,'').length>32||/zchk/.test(x));return(n>=6&&!long?'<ul class="zchips">':'<ul>')+g+'</ul>'})}</section>`).join('')}}
 const ZPROMPT=(ctx,part)=>`${ROLE}\nErstelle aus dem Unterrichtsmaterial unten einen übersichtlichen Lernzettel${part}. Benutze NUR diese Zeilenarten:\n## Überschrift eines Themenabschnitts\n- kurzer Stichpunkt, wichtige **Fachbegriffe** fett\nDEF: Begriff = kurze Erklärung in einem Satz\nBSP: kurzes Beispiel (nur wenn im Material eines steht)\nMERKE: der wichtigste Satz des Abschnitts\nRegeln: Übernimm die Aussagen möglichst wörtlich aus dem Material und kürze sie nur. Erfinde KEINE eigenen Definitionen oder Erklärungen: DEF nur, wenn das Material den Begriff erklärt. Lass nichts weg, was prüfungsrelevant ist. Fachbegriffe exakt aus dem Material übernehmen. Schreib DEF:, BSP: und MERKE: immer am Zeilenanfang, ohne Spiegelstrich und ohne Fettdruck. Keine Einleitung, kein Schlusssatz.\n\nMATERIAL:\n${ctx}`;
 async function makeNote(m,btn){const raw=await matText(m),src=/\[(Folie|Seite) \d+\]/.test(raw)?cleanText(raw)||raw:raw;let text;
- if(!S.ai)text=ruleNote(m.name,src);
+ if(!S.ai)text=sheetify(ruleNote(m.name,src));
  else{const bl=noteBlocks(src,S.ai.ctx>=20000?5000:1100).slice(0,60),np=bl.length;
   // Zwischenstand speichern: bricht die KI ab, geht es beim nächsten Tippen ab dem letzten fertigen Block weiter
   const did='draft_'+m.id,old=await S.store.get('notes',did).catch(()=>null);const res=old&&old.v===3&&old.chars===src.length?old.res:[];
@@ -786,18 +799,32 @@ async function makeNote(m,btn){const raw=await matText(m),src=/\[(Folie|Seite) \
    const key=l=>lineBody(l).toLowerCase().replace(/[^a-zäöüß0-9]/g,'').slice(0,60);const dup=ls.filter(l=>seenL.has(key(l))).length;ls=ls.filter(l=>!seenL.has(key(l)));
    const h=(r.titel||b.sl[0].title||'Abschnitt '+(k+1)),hk=h.toLowerCase().replace(/[^a-zäöüß]/g,'');if(!ls.length||dup>=2&&ls.length<2||seenH.has(hk)&&ls.length<3)return;ls.forEach(l=>seenL.add(key(l)));
    const lastH=[...out].reverse().find(x=>/^## /.test(x));if(lastH==='## '+h){out.push(...ls);return}seenH.add(hk);out.push('## '+h);out.push(...ls)});
-  text=out.join('\n');await S.store.del('notes',did).catch(()=>{})}
+  text=sheetify(out.join('\n'));await S.store.del('notes',did).catch(()=>{})}
  const n={id:m.id,mat:m.id,name:m.name,text,ai:S.ai?S.ai.kind:'none',created:Date.now()};await S.store.set('notes',m.id,n);return n}
-async function openZettel(id){S.zettel=id;location.hash='zettel';const m=S.mats.find(x=>x.id===id),B=$('#zBox');let n=await S.store.get('notes',id).catch(()=>null);
- const draw=async()=>{if(!n){B.innerHTML=`<button class="ghost noprint" id="zBack">← Zurück</button><div class="zhead"><h2>${esc(m.name)}</h2><p>Noch kein Lernzettel. Die ${S.ai?'KI':'App'} fasst die Unterlage übersichtlich zusammen: Abschnitte, Fachbegriffe, Definitionen, Beispiele und Merksätze.</p></div><button id="zMake" style="width:100%">Lernzettel erstellen</button>${S.ai?'':'<p class="mute small">Ohne KI wird der Lernzettel nur aus der Folienstruktur gebaut. Mit der App-eigenen KI (unter „Mehr“) wird er deutlich besser.</p>'}`;}
-  else{const src=await matText(m),r=renderNote(n.text,n.ai==='none'?'':src);B.innerHTML=`<div class="ztool noprint"><button class="ghost" id="zBack">← Zurück</button><div class="row"><button id="zPdf">⬇ Als PDF herunterladen</button><button class="sec" id="zPrint">Drucken</button><button class="ghost" id="zRe">Neu erstellen</button></div></div><div class="zdesk"><div class="zt paper mz" id="zPaper"><div class="zhead"><h2>${esc(r.title||m.name)}</h2><p>Lernzettel · ${new Date(n.created).toLocaleDateString('de-DE')}${n.ai!=='none'?' · von der KI erstellt, „bitte prüfen“ = steht so nicht eindeutig in der Unterlage':''}</p></div>${r.html||'<p>Der Lernzettel ist leer. Bitte neu erstellen.</p>'}</div></div>`}
-  $('#zBack').onclick=()=>{S.zettel=null;location.hash='unterlagen'};
-  const mk=$('#zMake')||$('#zRe');if(mk)mk.onclick=e=>busy(e.target,'Erstelle …',async()=>{n=await makeNote(m,e.target);status('');await draw()});
-  const pd=$('#zPdf');if(pd)pd.onclick=e=>busy(e.target,'PDF wird erstellt …',async()=>{await lib(H2P);const el=$('#zPaper'),fn=(m.name||'Lernzettel').replace(/[\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim().slice(0,80)+' - Lernzettel.pdf';
-   const _b=await html2pdf().set({margin:[10,8,12,8],filename:fn,image:{type:'jpeg',quality:.92},html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff',windowWidth:900},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:['css','legacy'],avoid:['h3','.zdef','.zmerke','.zbsp','.zerkl','li','.zsub','.zhead']}}).from(el).outputPdf('blob');const blob=_b.type?_b:new Blob([_b],{type:'application/pdf'}),file=new File([blob],fn,{type:'application/pdf'});
-   if(IS_MOBILE&&navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file],title:fn});status('PDF bereit.');return}catch(err){if(err.name==='AbortError')return}}
-   const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=fn;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);status('PDF gespeichert: '+fn+' (im Download-Ordner)')});
-  const pr=$('#zPrint');if(pr)pr.onclick=()=>{try{window.print()}catch(e){status('Drucken geht in dieser Ansicht nicht.')}}};
+async function savePdf(el,fn){await lib(H2P);
+ const _b=await html2pdf().set({margin:[10,8,12,8],filename:fn,image:{type:'jpeg',quality:.92},html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff',windowWidth:900},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:['css','legacy'],before:'.pbreak',avoid:['h3','li','p','.msub','.zhead','.msec']}}).from(el).outputPdf('blob');
+ const blob=_b.type?_b:new Blob([_b],{type:'application/pdf'}),file=new File([blob],fn,{type:'application/pdf'});
+ if(IS_MOBILE&&navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file],title:fn});status('PDF bereit.');return}catch(err){if(err.name==='AbortError')return}}
+ const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=fn;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);status('PDF gespeichert: '+fn+' (im Download-Ordner)')}
+const fname=t=>String(t||'Lernzettel').replace(/[\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim().slice(0,70);
+async function openZettel(id){S.zettel=id;S.sheet=null;location.hash='zettel';const m=S.mats.find(x=>x.id===id),B=$('#zBox');let n=await S.store.get('notes',id).catch(()=>null);
+ const draw=async()=>{let sheets=[],src='',meta='';
+  if(!n){B.innerHTML=`<button class="ghost noprint" id="zBack">← Zurück</button><div class="zhead"><h2>${esc(m.name)}</h2><p>Noch keine Lernzettel. Die ${S.ai?'KI':'App'} macht aus der Unterlage kurze Lernzettel im Heft-Stil: ein Zettel pro Thema, mit Stichpunkten, Beispielen und Merksätzen.</p></div><button id="zMake" style="width:100%">Lernzettel erstellen</button>${S.ai?'':'<p class="mute small">Ohne KI werden die Zettel aus der Folienstruktur gebaut. Mit der App-eigenen KI (unter „Mehr“) werden sie deutlich besser.</p>'}`}
+  else{src=n.ai==='none'?'':await matText(m);sheets=splitSheets(n.text);meta=`${new Date(n.created).toLocaleDateString('de-DE')}${n.ai!=='none'?' · von der KI erstellt, „bitte prüfen“ = steht so nicht eindeutig in der Unterlage':''}`;
+   const paper=(sh,k,extra='')=>{const r=renderNote(sh.text,src);return`<div class="zt paper mz ${extra}" data-sheet="${k}"><div class="zhead"><h2>${esc(r.title||sh.title||m.name)}</h2><p>Lernzettel ${k+1} von ${sheets.length} · ${esc(m.name)} · ${meta}</p></div>${r.html||'<p>Leer.</p>'}</div>`};
+   if(sheets.length>1&&S.sheet==null){
+    B.innerHTML=`<div class="ztool noprint"><button class="ghost" id="zBack">← Zurück</button><div class="row"><button id="zAll">⬇ Alle als PDF</button><button class="ghost" id="zRe">Neu erstellen</button></div></div>
+    <div class="zdesk"><div class="zsheethead"><h2>${esc(m.name)}</h2><p class="mute small">${sheets.length} Lernzettel · Tippe einen an, um ihn groß zu öffnen und herunterzuladen.</p></div><div class="zsheets">${sheets.map((sh,k)=>`<button class="ztile paper mz" data-open="${k}" style="--hl:${MZCOL[k%MZCOL.length]}"><i>Lernzettel ${k+1}</i><b>${esc(sh.title)}</b><ul>${sh.heads.filter(h=>h!==sh.title).slice(0,5).map(h=>`<li>${esc(h.replace(/\*\*/g,''))}</li>`).join('')}</ul></button>`).join('')}</div></div>
+    <div id="zAllBox" style="position:absolute;left:-10000px;top:0;width:820px"></div>`;
+    B.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{S.sheet=+b.dataset.open;draw();scrollTo(0,0)});
+    $('#zAll').onclick=e=>busy(e.target,'PDF wird erstellt …',async()=>{const box=$('#zAllBox');box.innerHTML='<div id="zAllIn" style="width:820px">'+sheets.map((sh,k)=>paper(sh,k,k?'pbreak':'')).join('')+'</div>';try{await savePdf($('#zAllIn'),fname(m.name)+' - alle Lernzettel.pdf')}finally{box.innerHTML=''}})}
+   else{const k=sheets.length>1?S.sheet:0,sh=sheets[k]||{title:m.name,text:n.text};
+    B.innerHTML=`<div class="ztool noprint"><button class="ghost" id="zBack">${sheets.length>1?'← Alle Lernzettel':'← Zurück'}</button><div class="row">${sheets.length>1?`<button class="sec" id="zPrev" ${k?'':'disabled'} aria-label="Voriger Zettel">◀</button><span class="mute small" style="align-self:center">${k+1} / ${sheets.length}</span><button class="sec" id="zNext" ${k<sheets.length-1?'':'disabled'} aria-label="Nächster Zettel">▶</button>`:''}<button id="zPdf">⬇ Als PDF herunterladen</button><button class="sec" id="zPrint">Drucken</button>${sheets.length>1?'':'<button class="ghost" id="zRe">Neu erstellen</button>'}</div></div><div class="zdesk">${paper(sh,k).replace('class="zt paper mz "','class="zt paper mz" id="zPaper"')}</div>`;
+    const go=d=>{S.sheet=k+d;draw();scrollTo(0,0)};if($('#zPrev'))$('#zPrev').onclick=()=>go(-1);if($('#zNext'))$('#zNext').onclick=()=>go(1);
+    $('#zPdf').onclick=e=>busy(e.target,'PDF wird erstellt …',()=>savePdf($('#zPaper'),fname(sh.title||m.name)+' - Lernzettel.pdf'));
+    $('#zPrint').onclick=()=>{try{window.print()}catch(e){status('Drucken geht in dieser Ansicht nicht.')}}}}
+  $('#zBack').onclick=()=>{if(sheets.length>1&&S.sheet!=null){S.sheet=null;draw();scrollTo(0,0);return}S.zettel=null;location.hash='unterlagen'};
+  const mk=$('#zMake')||$('#zRe');if(mk)mk.onclick=e=>busy(e.target,'Erstelle …',async()=>{n=await makeNote(m,e.target);status('');S.sheet=null;await draw()})};
  await draw();scrollTo(0,0)}
 
 // ---------- Navigation ----------
