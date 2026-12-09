@@ -312,7 +312,7 @@ async function pickModel(key){const r=await fetch(GAPI+'models?pageSize=200',{he
 const WL='https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm';
 const LM={klein:{id:'Qwen3-0.6B-q4f16_1-MLC',l:'Klein: ca. 0,5 GB, für ältere Handys, einfachste Qualität'},mittel:{id:'Qwen3-1.7B-q4f16_1-MLC',l:'Mittel: ca. 1 GB, für die meisten Handys (empfohlen)'},gross:{id:'Qwen3-4B-q4f16_1-MLC',l:'Groß: ca. 2,3 GB, nur für PCs mit starker Grafikkarte'}};
 const hasGPU=!!navigator.gpu;
-let eng=null,engId='',engP=null;
+let eng=null,engId='',engP=null,lmOk=0;
 function lmProg(p){$('#lmProgW').hidden=false;$('#lmBar').style.width=Math.round((p.progress||0)*100)+'%';$('#lmInfo').textContent=(p.progress<1?'Lade KI … '+Math.round((p.progress||0)*100)+' %':'KI bereit.')+(p.text?' ('+String(p.text).slice(0,90)+')':'');if(p.progress<1)status('Die App-eigene KI wird geladen: '+Math.round((p.progress||0)*100)+' %. Beim ersten Mal dauert das ein paar Minuten.');else status('')}
 async function engine(){const id=LM[lsGet('pl_lm')||'mittel'].id;if(eng&&engId===id)return eng;if(engP&&engId===id)return engP;
  if(!hasGPU)throw new Error('Dieser Browser kann die App-eigene KI nicht ausführen (WebGPU fehlt). Nutze ein aktuelles Chrome, Edge oder Safari, oder unter „Mehr“ den Modus „Ohne KI“.');
@@ -325,9 +325,15 @@ function mkLM(){const run=async(input,opts={})=>{const e=await engine();
   if(opts.onText){const it=await e.chat.completions.create({...req,stream:true});let t='';for await(const c of it){t+=c.choices?.[0]?.delta?.content||'';opts.onText({text:clean(t)})}return{text:clean(t)}}
   let r;try{r=await e.chat.completions.create(opts.json?{...req,response_format:{type:'json_object'}}:req)}catch(err){if(!opts.json)throw err;r=await e.chat.completions.create(req)}
   return{text:clean(r.choices[0].message.content)}};
- const f=async(input,opts={})=>{try{return await run(input,opts)}catch(err){const msg=String(err&&err.message||err);
-   if(!/disposed|Device was lost|DEVICE_REMOVED|DEVICE_HUNG|requestDevice|GPUDevice|out of memory|OOM/i.test(msg))throw err;
-   const cur=lsGet('pl_lm')||'mittel',down={gross:'mittel',mittel:'klein'}[cur];eng=null;engP=null;engId='';
+ const GPUERR=/disposed|Device was lost|DEVICE_REMOVED|DEVICE_HUNG|requestDevice|GPUDevice|out of memory|OOM/i;
+ const f=async(input,opts={})=>{try{const r=await run(input,opts);lmOk++;return r}catch(err){let msg=String(err&&err.message||err);
+   if(!GPUERR.test(msg))throw err;
+   // Grafikkarte kurz überlastet: KI neu starten und denselben Schritt einmal wiederholen
+   eng=null;engP=null;engId='';status('Die Grafikkarte war kurz überlastet. Die KI startet neu …');await new Promise(r=>setTimeout(r,2500));
+   try{const r=await run(input,opts);lmOk++;status('');return r}catch(e2){msg=String(e2&&e2.message||e2);if(!GPUERR.test(msg))throw e2}
+   eng=null;engP=null;engId='';
+   if(lmOk>0)throw new Error('Die Grafikkarte dieses Geräts ist gerade überlastet. Bitte schließe andere Tabs oder Programme und tippe nochmal auf den Knopf. Schon fertige Teile bleiben gespeichert.');
+   const cur=lsGet('pl_lm')||'mittel',down={gross:'mittel',mittel:'klein'}[cur];
    if(!down){lsSet('pl_ai','none');setupAI();throw new Error('Der Grafikspeicher dieses Geräts reicht für die App-eigene KI leider nicht. Ich habe auf „Ohne KI“ umgestellt.')}
    lsSet('pl_lm',down);setupAI();throw new Error('Die KI „'+LM[cur].l.split(':')[0]+'“ war zu groß für den Grafikspeicher dieses Geräts. Ich habe auf „'+LM[down].l.split(':')[0]+'“ umgestellt. Bitte lade die Seite einmal neu (F5, am Handy nach unten ziehen) und tippe dann nochmal auf den Knopf.')}};
  f.limits=async()=>({images:false});f.ctx=5000;f.kind='local';return f}
@@ -603,9 +609,12 @@ function ruleNote(name,t){const out=['# '+name];const blocks=t.split(/\[(?:Folie
  return out.join('\n')}
 async function makeNote(m,btn){const src=await matText(m);let text;
  if(!S.ai)text=ruleNote(m.name,src);
- else{const size=S.ai.ctx>=20000?50000:4200,parts=[];for(let i=0;i<src.length;i+=size)parts.push(src.slice(i,i+size));const res=['# '+m.name];
-  for(const[k,p]of parts.slice(0,12).entries()){if(btn)btn.textContent=parts.length>1?`KI schreibt … Teil ${k+1} von ${Math.min(parts.length,12)}`:'KI schreibt …';res.push((await ask(ZPROMPT(p,parts.length>1?' (Teil '+(k+1)+')':''),{max:1500})).text.replace(/^#\s.*$/m,''))}
-  text=res.join('\n')}
+ else{const size=S.ai.ctx>=20000?50000:3000,MAXP=S.ai.ctx>=20000?12:18,parts=[];for(let i=0;i<src.length;i+=size)parts.push(src.slice(i,i+size));const np=Math.min(parts.length,MAXP);
+  // Zwischenstand speichern: bricht die KI ab, geht es beim nächsten Tippen ab dem letzten fertigen Teil weiter
+  const did='draft_'+m.id,old=await S.store.get('notes',did).catch(()=>null);const res=old&&old.size===size&&old.chars===src.length?old.res:['# '+m.name];
+  for(let k=res.length-1;k<np;k++){if(btn)btn.textContent=np>1?`KI schreibt … Teil ${k+1} von ${np}`:'KI schreibt …';res.push((await ask(ZPROMPT(parts[k],np>1?' (Teil '+(k+1)+')':''),{max:1200})).text.replace(/^#\s.*$/m,''));
+   await S.store.set('notes',did,{id:did,draft:true,size,chars:src.length,res});await new Promise(r=>setTimeout(r,400))}
+  text=res.join('\n');await S.store.del('notes',did).catch(()=>{})}
  const n={id:m.id,mat:m.id,name:m.name,text,ai:S.ai?S.ai.kind:'none',created:Date.now()};await S.store.set('notes',m.id,n);return n}
 async function openZettel(id){S.zettel=id;location.hash='zettel';const m=S.mats.find(x=>x.id===id),B=$('#zBox');let n=await S.store.get('notes',id).catch(()=>null);
  const draw=async()=>{if(!n){B.innerHTML=`<button class="ghost noprint" id="zBack">← Zurück</button><div class="zhead"><h2>${esc(m.name)}</h2><p>Noch kein Lernzettel. Die ${S.ai?'KI':'App'} fasst die Unterlage übersichtlich zusammen: Abschnitte, Fachbegriffe, Definitionen, Beispiele und Merksätze.</p></div><button id="zMake" style="width:100%">Lernzettel erstellen</button>${S.ai?'':'<p class="mute small">Ohne KI wird der Lernzettel nur aus der Folienstruktur gebaut. Mit der App-eigenen KI (unter „Mehr“) wird er deutlich besser.</p>'}`;}
