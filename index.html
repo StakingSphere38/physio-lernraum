@@ -253,7 +253,7 @@ async function ocr(blob){const r=await S.ai('Schreibe den gesamten Text auf dies
 function pdfPage(items){const seen=[];let o='',p=null;
  for(const it of items){const s=it.str||'',x=it.transform[4],y=it.transform[5],h=Math.abs(it.transform[3])||Math.abs(it.transform[0])||10;
   if(s.trim()){if(seen.some(q=>q.s===s&&Math.abs(q.x-x)<h*.6&&Math.abs(q.y-y)<h*.6))continue;seen.push({s,x,y})}
-  if(p){if(Math.abs(p.y-y)>p.h*.5)o=o.replace(/[ \t]+$/,'')+'\n';else{const gap=x-p.end;if(gap>p.h*.15&&!/\s$/.test(o)&&!/^\s/.test(s))o+=' '}}
+  if(p){if(Math.abs(p.y-y)>p.h*.5)o=o.replace(/[ \t]+$/,'')+'\n';else{const gap=x-p.end;if((gap>p.h*.15||/[a-zäöüß]$/.test(o)&&/^[A-ZÄÖÜ]/.test(s))&&!/\s$/.test(o)&&!/^\s/.test(s))o+=' '}}
   o+=s;if(it.hasEOL){o=o.replace(/[ \t]+$/,'')+'\n';p=null}else p={y,h,end:x+(it.width||0)}}
  return o.replace(/[ \t]{2,}/g,' ').replace(/\n{3,}/g,'\n\n').trim()}
 // Kopf-/Fußzeilen und Seitenzahlen entfernen, die auf vielen Seiten gleich sind
