@@ -675,10 +675,10 @@ function sheetify(text){const secs=[];let cur=null,pg=null;for(const l of String
   if(last&&last.s.length<(samePg?4:3)&&(share||x.ls.length<=1&&last.s.length<2&&!(x.pg!=null&&last.s[0].pg!=null&&last.s[0].pg!==x.pg&&secs.filter(y=>y.pg===x.pg).length>1)))last.s.push(x),t.forEach(w=>last.t.add(w));else sheets.push({s:[x],t})}
  return sheets.map(sh=>{const title=sh.s.length>1?sh.s[0].h.replace(/\s+[-–]\s.*$|:\s.*$/,'').trim()||sh.s[0].h:sh.s[0].h;return['# '+title,...sh.s.flatMap(x=>sh.s.length>1||x.h!==title?['## '+x.h,...x.ls]:['## '+x.h,...x.ls])].join('\n')}).join('\n')}
 // Aufräumen beim Anzeigen (v55): OCR-Großbuchstaben-Überschriften, Nummern, Spaltensalat aus Plakaten, leere Abschnitte (z. B. Titelfolie), inhaltsleere Merke-Zeilen
-const TSMALL=new Set('im in der die das und von für bei mit auf zu des den dem ein eine einer oder als am an aus nach vor über unter durch gegen ohne zum zur'.split(' '));
+const TSMALL=new Set('im in der die das und von für bei mit auf zu des den dem ein eine einer einen einem oder als am an aus nach vor über unter durch gegen ohne zum zur sein seine seiner ihre ihr vs positiv negativ'.split(' '));
 function tcase(t){return t.split(' ').map((w,i)=>{if(!/[A-ZÄÖÜ]{2}/.test(w)||/[a-zäöüß]/.test(w)||w.replace(/[^A-ZÄÖÜ]/g,'').length<4)return w;const l=w.toLowerCase();return i&&TSMALL.has(l)?l:l.replace(/[a-zäöüß]/,c=>c.toUpperCase())}).join(' ')}
 const capsLine=t=>{const L=t.replace(/[^A-Za-zÄÖÜäöüß]/g,'');return L.length>=4&&L.replace(/[^A-ZÄÖÜ]/g,'').length/L.length>.75};
-const cleanHead=(h,num=1)=>{h=h.replace(/[\s,:;–-]+$/,'').trim();if(!capsLine(h))return num?h.replace(/^\s*\d{1,2}\s*[.)]?\s+(?=\D)/,''):h;return tcase(h.replace(/^\s*\d{1,2}\s*[.)]?\s+(?=\D)/,'').split(' ').map((w,i)=>i&&TSMALL.has(w.toLowerCase())?w.toLowerCase():w).join(' '))};
+const cleanHead=(h,num=1)=>{h=h.replace(/[\s,:;–-]+$/,'').trim();if(!capsLine(h)){h=leadCaps(h);return num?h.replace(/^\s*\d{1,2}\s*[.)]?\s+(?=\D)/,''):h}return tcase(h.replace(/^\s*\d{1,2}\s*[.)]?\s+(?=\D)/,'').split(' ').map((w,i)=>i&&TSMALL.has(w.toLowerCase())?w.toLowerCase():w).join(' '))};
 const leadCaps=b=>b.replace(/^((?:[A-ZÄÖÜ][A-ZÄÖÜ-]{4,}\s+)*[A-ZÄÖÜ][A-ZÄÖÜ-]{4,})(?=[\s:(]|$)/,x=>tcase(x));
 function tidyNote(text){const out=[];
  for(let l of String(text||'').split('\n')){let m=l.match(/^(#{1,3})\s+(.*)$/);
