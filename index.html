@@ -425,7 +425,7 @@ async function engine(){const id=LM[lsGet('pl_lm')||'mittel'].id;if(eng&&engId==
 const clean=t=>String(t||'').replace(/<think>[\s\S]*?(<\/think>|$)/g,'').trim();
 function mkLM(){const run=async(input,opts={})=>{const e=await engine();
   const msgs=[{role:'system',content:'/no_think Du bist ein Lernassistent für die Physiotherapie-Ausbildung und antwortest immer auf Deutsch.'},...(typeof input==='string'?[{role:'user',content:input}]:input.map(m=>({role:m.role,content:m.content})))];
-  const req={messages:msgs,temperature:.3,max_tokens:opts.max||1400,extra_body:{enable_thinking:false}};
+  const req={messages:msgs,temperature:opts.temp??.3,max_tokens:opts.max||1400,extra_body:{enable_thinking:false}};
   if(opts.onText){const it=await e.chat.completions.create({...req,stream:true});let t='';for await(const c of it){t+=c.choices?.[0]?.delta?.content||'';opts.onText({text:clean(t)})}return{text:clean(t)}}
   let r;try{r=await e.chat.completions.create(opts.json?{...req,response_format:{type:'json_object'}}:req)}catch(err){if(!opts.json)throw err;r=await e.chat.completions.create(req)}
   return{text:clean(r.choices[0].message.content)}};
@@ -502,7 +502,7 @@ function parseQA(t){const out=[];let cur=null,last='';
 const FMT_CARD='Antworte NUR in genau diesem Format, ohne Einleitung und ohne Nummern:\nF: Frage\nA: Antwort\n\nF: nächste Frage\nA: nächste Antwort\n\nSo sieht eine gute Karte aus (nur als Muster, Inhalt NICHT übernehmen):\nF: Welcher Nerv innerviert den M. deltoideus?\nA: N. axillaris';
 const FMT_MC='Antworte NUR in genau diesem Format, ohne Einleitung:\nF: Frage\nA) Antwortmöglichkeit\nB) Antwortmöglichkeit\nC) Antwortmöglichkeit\nD) Antwortmöglichkeit\nRichtig: B\nWarum: kurze Begründung\n\n(dann die nächste Frage genauso)';
 const FMT_OPEN='Antworte NUR in genau diesem Format, ohne Einleitung:\nF: Frage\nM: Musterantwort in 2 bis 4 Sätzen\n\n(dann die nächste Frage genauso)';
-async function askItems(prompt){return parseQA((await ask(prompt)).text)}
+async function askItems(prompt,o={}){return parseQA((await ask(prompt,o)).text)}
 async function askJSON(prompt){const r=await ask(prompt,{json:true});const t=r.text,a=t.search(/[\[{]/),b=Math.max(t.lastIndexOf(']'),t.lastIndexOf('}'));if(a<0)throw new Error('Die KI hat kein passendes Ergebnis geliefert. Bitte nochmal versuchen.');let v=JSON.parse(t.slice(a,b+1));if(v&&!Array.isArray(v)&&!('punkte' in v)){const arr=Object.values(v).find(Array.isArray);if(arr)v=arr}return v}
 // Stoff für die KI auswählen: in Folien/Absätze zerlegen, passende Stücke zum Thema suchen.
 // Ohne Thema läuft ein Zeiger durch den Stoff, damit jede Runde neue Inhalte bekommt.
@@ -526,10 +526,11 @@ const ROLE='Du unterstützt Auszubildende an einer Berufsfachschule für Physiot
 
 async function gen(topic,n,mk,btn,ok=x=>x.q&&x.a){if(!S.ai)throw new Error(NOAI);const big=S.ai.ctx>=20000,per=big?n:4,out=[];let fails=0;const cur={cursor:Math.floor(Math.random()*1000)};
  const all=await selText(),norm=q=>q.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+ const tl=topic?[]:[...new Set(slides(all).map(x=>x.title).filter(t=>t&&t.length<70&&!/^(Gliederung|Inhalt|Agenda|Literatur|Quellen|Lernziele|Vielen Dank|Fragen)/i.test(t)))],foc=[];for(let i=0;i<tl.length;i+=3)foc.push(tl.slice(i,i+3));const fo0=Math.floor(Math.random()*Math.max(1,foc.length));
  for(let r=0;out.length<n&&r<Math.ceil(n/per)+6;r++){if(!big)btn.textContent=`KI arbeitet … ${out.length} von ${n}`;
   const ctx=await context(topic,S.ai.ctx,cur);cur.cursor=cur.next??cur.cursor+1;if(!ctx)throw new Error('Bitte erst Stoff auswählen.');if(!big&&r)await new Promise(z=>setTimeout(z,1000));
-  const have=out.length?'\nDiese Fragen gibt es schon, stelle andere: '+out.slice(-8).map(o=>o.q).join(' | '):'';
-  try{const raw=await askItems(mk(Math.min(per,n-out.length),ctx)+have);console.info('Kartenrunde '+(r+1)+': '+raw.length+' geliefert, '+out.length+' vorhanden');let a=raw.filter(ok).filter(x=>x&&x.q&&!out.some(o=>norm(o.q)===norm(x.q))&&!(x.a&&norm(x.a)===norm(x.q))&&!(x.a&&x.a.length>500));
+  const have=(()=>{const fg=foc.length>1?foc[(r+fo0)%foc.length].filter(t=>ctx.includes(t)):[];return fg.length?'\nSchwerpunkt dieser Runde (frage nur hierzu): '+fg.join(', '):''})()+(out.length?'\nDiese Fragen gibt es schon, stelle ANDERE zu anderen Fakten: '+out.slice(-12).map(o=>o.q).join(' | '):'');
+  try{const raw=await askItems(mk(Math.min(per,n-out.length),ctx)+have,{temp:Math.min(.8,.3+.15*r)});console.info('Kartenrunde '+(r+1)+': '+raw.length+' geliefert, '+out.length+' vorhanden');let a=raw.filter(ok).filter(x=>x&&x.q&&!out.some(o=>norm(o.q)===norm(x.q))&&!(x.a&&norm(x.a)===norm(x.q))&&!(x.a&&x.a.length>500));
    if(S.ai.kind==='local'){const L=all.toLowerCase(),inv=w=>!L.includes(w.toLowerCase().slice(0,Math.max(6,w.length-4)));for(let i=a.length-1;i>=0;i--){const x=a[i];if(typeof x.a!=='string')continue;x.a=x.a.replace(/\s*\(([^()]*)\)/g,(m,g)=>(g.match(/(?<![\wäöüß])[A-ZÄÖÜ][\wäöüß-]{7,}/g)||[]).some(inv)?'':m);if((x.a.match(/(?<![\wäöüß])[A-ZÄÖÜ][\wäöüß-]{7,}/g)||[]).some(inv)){console.info('Karte verworfen (Begriff nicht im Stoff):',x.q);a.splice(i,1)}}}
    if(a.length&&(S.ai.kind!=='local'||['gross','pc','profi'].includes(lsGet('pl_lm')))){try{if(btn)btn.textContent='KI prüft die Karten …';const list=a.map((x,i)=>`${i+1}) F: ${x.q} | A: ${x.options?x.options[x.correct]:x.a}`).join('\n');
     const v=(await ask(`${ROLE}\n${GLOSSAR}\nPrüfe jede Lernkarte streng gegen das MATERIAL. FALSCH ist eine Karte nur, wenn die Antwort sachlich falsch ist (z. B. falscher Muskel, falscher Test, falsche Zahl, vertauschte Begriffe) oder nicht zur Frage passt. Andere Formulierungen als im Material sind OK. Antworte nur mit einer Zeile pro Karte: „Nummer: OK“ oder „Nummer: FALSCH“.\n\nMATERIAL:\n${ctx}\n\nKARTEN:\n${list}`,{max:200})).text;
