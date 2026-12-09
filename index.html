@@ -338,17 +338,22 @@ function mkLM(){const run=async(input,opts={})=>{const e=await engine();
   let r;try{r=await e.chat.completions.create(opts.json?{...req,response_format:{type:'json_object'}}:req)}catch(err){if(!opts.json)throw err;r=await e.chat.completions.create(req)}
   return{text:clean(r.choices[0].message.content)}};
  const GPUERR=/disposed|Device was lost|DEVICE_REMOVED|DEVICE_HUNG|requestDevice|GPUDevice|out of memory|OOM/i;
+ const gpuDead=async()=>{try{const ad=await navigator.gpu.requestAdapter();if(!ad)return true;const d=await ad.requestDevice();d.destroy();return false}catch(e){return true}};
+ const RESET='Die Grafikkarte hat sich kurz zurückgesetzt (das kann bei langen KI-Aufgaben passieren). Bitte den Browser einmal ganz schließen und neu öffnen, dann nochmal auf den Knopf tippen. Schon fertige Teile bleiben gespeichert.';
  const f=async(input,opts={})=>{try{const r=await run(input,opts);lmOk++;return r}catch(err){let msg=String(err&&err.message||err);
    if(!GPUERR.test(msg))throw err;
+   eng=null;engP=null;engId='';
+   if(await gpuDead())throw new Error(RESET);
    // Grafikkarte kurz überlastet: KI neu starten und denselben Schritt einmal wiederholen
-   eng=null;engP=null;engId='';status('Die Grafikkarte war kurz überlastet. Die KI startet neu …');await new Promise(r=>setTimeout(r,2500));
+   status('Die Grafikkarte war kurz überlastet. Die KI startet neu …');await new Promise(r=>setTimeout(r,2500));
    try{const r=await run(input,opts);lmOk++;status('');return r}catch(e2){msg=String(e2&&e2.message||e2);if(!GPUERR.test(msg))throw e2}
    eng=null;engP=null;engId='';
+   if(await gpuDead())throw new Error(RESET);
    if(lmOk>0)throw new Error('Die Grafikkarte dieses Geräts ist gerade überlastet. Bitte schließe andere Tabs oder Programme und tippe nochmal auf den Knopf. Schon fertige Teile bleiben gespeichert.');
    const cur=lsGet('pl_lm')||'mittel',down={gross:'mittel',mittel:'klein'}[cur];
    if(!down){lsSet('pl_ai','none');setupAI();throw new Error('Der Grafikspeicher dieses Geräts reicht für die App-eigene KI leider nicht. Ich habe auf „Ohne KI“ umgestellt.')}
    lsSet('pl_lm',down);setupAI();throw new Error('Die KI „'+LM[cur].l.split(':')[0]+'“ war zu groß für den Grafikspeicher dieses Geräts. Ich habe auf „'+LM[down].l.split(':')[0]+'“ umgestellt. Bitte lade die Seite einmal neu (F5, am Handy nach unten ziehen) und tippe dann nochmal auf den Knopf.')}};
- f.limits=async()=>({images:false});f.ctx=5000;f.kind='local';return f}
+ f.limits=async()=>({images:false});f.ctx=4000;f.kind='local';return f}
 function aiMode(){return lsGet('pl_ai')||(hasGPU?'local':'none')}
 function setupAI(){const mode=aiMode(),k=lsGet('pl_key'),m=lsGet('pl_model');
  S.ai=mode==='gemini'&&k&&m?mkGemini(k,m):mode==='local'&&hasGPU&&lsGet('pl_lm_ok')?mkLM():null;
@@ -406,8 +411,8 @@ const ROLE='Du unterstützt Auszubildende an einer Berufsfachschule für Physiot
 
 async function gen(topic,n,mk,btn,ok=x=>x.q&&x.a){if(!S.ai)throw new Error(NOAI);const big=S.ai.ctx>=20000,per=big?n:4,out=[];let fails=0;
  for(let r=0;out.length<n&&r<Math.ceil(n/per)+3;r++){if(!big)btn.textContent=`KI arbeitet … ${out.length} von ${n}`;
-  const ctx=await context(topic);if(!ctx)throw new Error('Bitte erst Stoff auswählen.');
-  try{const a=(await askItems(mk(Math.min(per,n-out.length),ctx))).filter(ok);for(const x of a)if(x&&x.q&&!out.some(o=>o.q===x.q))out.push(x)}catch(e){if(big||++fails>2)throw e}}
+  const ctx=await context(topic);if(!ctx)throw new Error('Bitte erst Stoff auswählen.');if(!big&&r)await new Promise(z=>setTimeout(z,1000));
+  try{const a=(await askItems(mk(Math.min(per,n-out.length),ctx))).filter(ok);for(const x of a)if(x&&x.q&&!out.some(o=>o.q===x.q))out.push(x)}catch(e){const gpu=/Grafik/.test(e.message);if(gpu&&out.length){status(e.message+' Die ersten '+out.length+' sind fertig.');break}if(big||gpu||++fails>2)throw e}}
  if(!out.length)throw new Error('Die KI hat nichts Brauchbares geliefert. Bitte nochmal versuchen oder „Ohne KI“ nutzen.');return out.slice(0,n)}
 
 // ---------- Ohne KI: feste Regeln ----------
@@ -621,11 +626,11 @@ function ruleNote(name,t){const out=['# '+name];const blocks=t.split(/\[(?:Folie
  return out.join('\n')}
 async function makeNote(m,btn){const src=await matText(m);let text;
  if(!S.ai)text=ruleNote(m.name,src);
- else{const size=S.ai.ctx>=20000?50000:3000,MAXP=S.ai.ctx>=20000?12:18,parts=[];for(let i=0;i<src.length;i+=size)parts.push(src.slice(i,i+size));const np=Math.min(parts.length,MAXP);
+ else{const size=S.ai.ctx>=20000?50000:2000,MAXP=S.ai.ctx>=20000?12:24,parts=[];for(let i=0;i<src.length;i+=size)parts.push(src.slice(i,i+size));const np=Math.min(parts.length,MAXP);
   // Zwischenstand speichern: bricht die KI ab, geht es beim nächsten Tippen ab dem letzten fertigen Teil weiter
   const did='draft_'+m.id,old=await S.store.get('notes',did).catch(()=>null);const res=old&&old.size===size&&old.chars===src.length?old.res:['# '+m.name];
-  for(let k=res.length-1;k<np;k++){if(btn)btn.textContent=np>1?`KI schreibt … Teil ${k+1} von ${np}`:'KI schreibt …';res.push((await ask(ZPROMPT(parts[k],np>1?' (Teil '+(k+1)+')':''),{max:1200})).text.replace(/^#\s.*$/m,''));
-   await S.store.set('notes',did,{id:did,draft:true,size,chars:src.length,res});await new Promise(r=>setTimeout(r,400))}
+  for(let k=res.length-1;k<np;k++){if(btn)btn.textContent=np>1?`KI schreibt … Teil ${k+1} von ${np}`:'KI schreibt …';res.push((await ask(ZPROMPT(parts[k],np>1?' (Teil '+(k+1)+')':''),{max:S.ai.kind==='local'?900:1500})).text.replace(/^#\s.*$/m,''));
+   await S.store.set('notes',did,{id:did,draft:true,size,chars:src.length,res});await new Promise(r=>setTimeout(r,S.ai.kind==='local'?1500:200))}
   text=res.join('\n');await S.store.del('notes',did).catch(()=>{})}
  const n={id:m.id,mat:m.id,name:m.name,text,ai:S.ai?S.ai.kind:'none',created:Date.now()};await S.store.set('notes',m.id,n);return n}
 async function openZettel(id){S.zettel=id;location.hash='zettel';const m=S.mats.find(x=>x.id===id),B=$('#zBox');let n=await S.store.get('notes',id).catch(()=>null);
