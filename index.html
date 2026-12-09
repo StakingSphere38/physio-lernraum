@@ -610,6 +610,7 @@ function slides(t){const pdf=/\[Seite \d+\]/.test(t)&&!/\[Folie \d+\]/.test(t);c
   {const tk=ls0.join(' ').split(/\s+/),okT=tk.filter(x=>/^[(„"]?[A-Za-zÄÖÜäöüß][A-Za-zäöüßÄÖÜ-]{2,}[,.:;)!?“"]?$/.test(x)).length;if(tk.length>=12&&okT<tk.length*.4)continue}
   const refs=ls0.filter(isRef).length,dates=ls0.filter(l=>/^\d{1,2}\.\d{1,2}\.(\d{2,4})?\s/.test(l)).length;
   if(refs>=2&&refs>=ls0.length*.4||/^Literatur/i.test(ls0[0])||/^Literatur$/i.test(ls0[ls0.length-1])&&refs>=1||dates>=3)continue;
+  if(ls0.length<=6&&ls0.every(l=>l.split(/\s+/).length<=4&&!/[:.!?=]$/.test(l))&&ls0.some(l=>/Präsentation|Übersicht|Unterricht|Skript|Handout|Vortrag|Foliensatz/i.test(l)))continue;
   if(ls0.length<=7&&ls0.some(l=>/Universit|Klinik|Abt\.|Hochschule|Institut|Dozent|Referent|Vorlesung|Seminar|Schule für|Berufsfachschule|Fachschule|Akademie|Ausbildungsjahr|Semester|Kurs \d/.test(l))&&!ls0.some(l=>/:|•/.test(l)))continue;
   if(pdf){pdfTable(ls0);if(ls0.length>1&&!BUL.test(ls0[1])&&!/ \| /.test(ls0[1])&&ls0[1].length<45&&ls0[0].length<70&&(/-$/.test(ls0[0])||/\s(der|die|das|des|dem|den|und|oder|für|mit|von|im|in|zur|zum|bei|nach|zwischen|am|an|auf)$/i.test(ls0[0])||/^[a-zäöüß)]/.test(ls0[1]))){ls0[0]=/[a-zäöüß]-$/.test(ls0[0])&&/^[a-zäöüß]/.test(ls0[1])?ls0[0].slice(0,-1)+ls0[1]:/-$/.test(ls0[0])?ls0[0]+ls0[1]:ls0[0]+' '+ls0[1];ls0.splice(1,1)}}
   let title=ls0[0].replace(BUL,'').trim(),body=ls0.slice(1);if(title.length>80||/[.!?]$/.test(title)){title='';body=ls0}
