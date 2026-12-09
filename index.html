@@ -496,20 +496,23 @@ function ruleCards(text,n){const out=[],seen=new Set(),add=(q,a,k)=>{q=q.trim();
  const f=tf(ss.map(s=>s.lines.join('\n')).join('\n')),top=Object.entries(f).filter(([w,c])=>c>=2&&w.length>=6).sort((a,b)=>b[1]-a[1]).slice(0,80).map(x=>x[0]);
  const topL=[...top].sort((a,b)=>b.length-a.length);for(const s2 of sents(text)){if(out.length>=n*2)break;if(s2.length<40||!(/[.!]$/.test(s2)||/\b(ist|sind|wird|werden|hat|haben|kann|können|liegt|besitzen|besteht|bestehen|erfolgt|führt|beträgt|berechnet|beschreibt|ermöglichen|bedingt|erreicht|erreichen|entsteht|steigen|steigt)\b/.test(s2)))continue;for(const w of topL){const re=new RegExp('(?<![\\p{L}-])'+reEsc(w)+'(?![\\p{L}-])','iu'),m=s2.match(re);if(m&&/^\p{Lu}/u.test(m[0])&&m.index>0){add('Lückentext: '+s2.replace(re,'_____'),m[0],3);break}}}
  const g=[0,1,2,3].map(k=>out.filter(c=>c.k===k)),res=[];for(let i=0;res.length<Math.min(n,out.length);i++)for(const k of [0,1,2,3,0])if(g[k].length&&res.length<n)res.push(g[k].shift());return res}
-function slideLines(s){const out=[];for(const l of s.lines.slice(0,18)){const c=strip(l);if(!c)continue;const d=defOf(c);
+function slideLines(s){const out=[],L=[];for(const l of s.lines){const p=L[L.length-1];if(p&&/[a-zäöüß]-$/.test(p)&&/^[a-zäöüß]/.test(l.trim()))L[L.length-1]=p.slice(0,-1)+l.trim();else L.push(l)}
+ const frag=L.filter(l=>{const c=strip(l);return c.split(/\s+/).length<=2&&c.length<=14}).length;const diag=L.length>=6&&frag>=L.length*.7;
+ for(const l of L.slice(0,18)){if(diag)break;if(/^\s*(vgl\.|Quelle|\(?[A-ZÄÖÜ][a-zäöü]+,? ?(et al\.)? ?\(?\d{4}\)?\)?$)/.test(l.trim()))continue;if(/^\S{1,3}$/.test(l.trim())||/^[a-zäöüß]\S*$/.test(l.trim()))continue;const c=strip(l);if(!c)continue;const d=defOf(c);
   out.push(/^(bsp|beispiel|z\.\s?b\.)\b/i.test(c)?'BSP: '+c.replace(/^(bsp|beispiel|z\.\s?b\.)\.?:?\s*/i,''):/^(merke|wichtig|achtung)\b/i.test(c)?'MERKE: '+c.replace(/^(merke|wichtig|achtung)\s*:?\s*/i,''):d&&(d.term||d.gen)?'DEF: '+(d.term||d.gen)+' = '+d.expl:(/^-\s/.test(l.trim())?'  - ':'- ')+c)}return out}
 // Lernzettel mit KI: Folien in Blöcke (~1800 Zeichen) bündeln. Die KI schreibt pro Block Titel, eine Erklärung in ganzen Sätzen und einen Merksatz;
 // die Fakten (Stichpunkte, Definitionen) kommen vollständig aus den Folien. So bleibt der Zettel ausführlich, und die kleine KI kann wenig erfinden.
 function noteBlocks(t,size=1800){const bl=[];let cur=null;for(const s of slides(t)){if(!s.lines.length&&!s.title)continue;const txt=(s.title?s.title+'\n':'')+s.lines.join('\n');
   if(!cur||cur.len+txt.length>size&&cur.sl.length){cur={sl:[],len:0};bl.push(cur)}cur.sl.push(s);cur.len+=txt.length}return bl}
-const ZBLOCK=ctx=>`${ROLE}\nUnten steht ein Ausschnitt aus Unterrichtsfolien. Schreib dazu für einen Lernzettel genau diese drei Zeilen:\nTITEL: passende Überschrift für den Ausschnitt (2 bis 6 Wörter)\nERKL: Erklärung in 3 bis 5 ganzen, einfachen Sätzen: Worum geht es, wie hängen die Punkte zusammen, warum ist das für Physiotherapeuten wichtig? Nenne die Fachbegriffe aus dem Material.\nMERKE: der wichtigste Satz zum Auswendiglernen\nRegeln: Nur Fakten, die im Material stehen. Fachbegriffe exakt übernehmen, keine neuen Wörter erfinden. Keine weiteren Zeilen.\n\nMATERIAL:\n${ctx}`;
+const ZBLOCK=ctx=>`${ROLE}\nUnten steht ein Ausschnitt aus Unterrichtsfolien. Schreib dazu für einen Lernzettel genau diese drei Zeilen:\nTITEL: Überschrift (2 bis 6 Wörter)\nERKL: 3 bis 4 ganze, einfache Sätze, die den Inhalt erklären wie eine gute Lehrerin: Was ist das, wie funktioniert es, wie hängen die Punkte zusammen. Nutze die Fakten, Zahlen und Fachbegriffe aus dem Material.\nMERKE: ein konkreter Satz mit dem wichtigsten Fakt zum Auswendiglernen\n\nSo sieht eine gute Antwort aus (anderes Thema):\nTITEL: Menisken des Kniegelenks\nERKL: Die Menisken sind zwei Knorpelscheiben zwischen Oberschenkel und Schienbein. Sie vergrößern die Kontaktfläche und verteilen so den Druck. Der Innenmeniskus ist C-förmig und mit dem Innenband verwachsen. Deshalb ist er weniger beweglich und wird häufiger verletzt.\nMERKE: Der Innenmeniskus ist mit dem Innenband verwachsen und deshalb häufiger verletzt.\n\nVerboten: "Das Material beschreibt", "Diese Informationen sind wichtig", allgemeine Sätze ohne Fakt. Keine erfundenen Wörter, nur Fakten aus dem Material. Keine weiteren Zeilen.\n\nMATERIAL:\n${ctx}`;
+const FLUFF=/^(Das Material|Der Ausschnitt|Die Folien?|Diese (Informationen|Punkte|Folien|Aspekte))|Fachbegriffe\s*:|(ist|sind) (entscheidend|wichtig|relevant) für (die |den )?(Leistung|Ausbildung|Diagnostik|Physiotherapie|Physiotherapeuten|Therapie|Verständnis)|für Physiotherapeuten (ist das |sind diese )?(wichtig|relevant)/i;
+const unfluff=t=>(t||'').split(/(?<=[.!?])\s+/).filter(x=>x&&!FLUFF.test(x)).join(' ');
 function parseBlock(t){const g=k=>{const m=t.match(new RegExp('^\\s*[-*]?\\s*\\**'+k+'\\**\\s*:\\s*\\**\\s*(.+)$','im'));return m?m[1].replace(/\*\*$/,'').trim():''};
  let erkl=g('ERKL(?:ÄRUNG|AERUNG)?');if(!erkl){const p=t.split('\n').map(x=>x.trim()).filter(x=>x.length>60&&!/^(TITEL|MERKE)/i.test(x));erkl=p.join(' ')}
- return{titel:g('TITEL').replace(/["„“]/g,'').slice(0,70),erkl:erkl.slice(0,900),merke:g('MERKE').slice(0,300)}}
-function ruleNote(name,t){const out=['# '+name];
- for(const s of slides(t)){if(!s.lines.length&&!/[:=]/.test(s.title))continue;out.push('## '+(s.title||'Abschnitt'));const td=s.title&&defOf(s.title);if(td&&td.term)out.push('DEF: '+td.term+' = '+td.expl);
-  for(const l of s.lines.slice(0,16)){const c=strip(l);if(!c)continue;const d=defOf(c);
-   out.push(/^(bsp|beispiel|z\.\s?b\.)\b/i.test(c)?'BSP: '+c.replace(/^(bsp|beispiel|z\.\s?b\.)\.?:?\s*/i,''):/^(merke|wichtig|achtung)\b/i.test(c)?'MERKE: '+c.replace(/^(merke|wichtig|achtung)\s*:?\s*/i,''):d&&(d.term||d.gen)?'DEF: '+(d.term||d.gen)+' = '+d.expl:(/^-\s/.test(l.trim())?'  - ':'- ')+c)}}
+ return{titel:g('TITEL').replace(/["„“]/g,'').slice(0,70),erkl:unfluff(erkl).slice(0,900),merke:unfluff(g('MERKE')).slice(0,300)}}
+function ruleNote(name,t){const out=['# '+name],seen=new Set();
+ for(const s of slides(t)){const td=s.title&&defOf(s.title);const ls=slideLines(s).filter(l=>{const k=l.toLowerCase().replace(/[^a-zäöüß0-9]/g,'');if(k.length<3||seen.has(k))return false;seen.add(k);return true});
+  if(!ls.length&&!(td&&td.term))continue;const h=s.title||'Abschnitt';if(out.length>1&&out[out.length-1-0]&&seen.has('h'+h)&&!(td&&td.term)){out.push(...ls);continue}seen.add('h'+h);out.push('## '+h);if(td&&td.term)out.push('DEF: '+td.term+' = '+td.expl);out.push(...ls)}
  return out.join('\n')}
 async function selText(){let t='';for(const id of S.sel){const m=S.mats.find(x=>x.id===id);if(m)t+='\n\n'+await matText(m)}return t}
 function ruleSummary(name,text,k=12){const ss=sents(text),f=tf(text);const titles=slides(text).map(x=>x.title).filter((v,i,a)=>v&&a.indexOf(v)===i&&v.length<=60&&!/[.!?]$/.test(v));
@@ -700,7 +703,7 @@ function renderNote(text,src){const secs=[];let cur=null,title='';
   if(cur&&(m=l.match(/^###\s*(.+)/))){cur.it.push(`<div class="zsub">${inl(m[1].replace(/\*\*/g,''))}</div>`);continue}
   if(m=l.match(/^##\s*(.+)/)){cur={h:m[1].replace(/\*\*/g,''),it:[]};secs.push(cur);continue}
   if(!cur){cur={h:'Überblick',it:[]};secs.push(cur)}
-  const chk=src&&factScore(l,src)<.7?'<span class="zchk" title="Steht so nicht eindeutig in deinen Unterlagen">bitte prüfen</span>':'';
+  const chk=src&&factScore(l.replace(/^ERKL\w*\s*:/i,''),src)<(/^ERKL/i.test(l)?.5:.7)?'<span class="zchk" title="Steht so nicht eindeutig in deinen Unterlagen">bitte prüfen</span>':'';
   if(m=l.match(/^ERKL\w*\s*:\s*(.+)/i))cur.it.push(`<div class="zerkl">${inl(m[1])}${chk}</div>`);
   else if(m=l.match(/^MERKE\s*:\s*(.+)/i))cur.it.push(`<div class="zmerke">${inl(m[1])}${chk}</div>`);
   else if(m=l.match(/^(?:BSP|Beispiel)\s*:\s*(.+)/i))cur.it.push(`<div class="zbsp">${inl(m[1])}${chk}</div>`);
@@ -711,14 +714,15 @@ function renderNote(text,src){const secs=[];let cur=null,title='';
 const ZPROMPT=(ctx,part)=>`${ROLE}\nErstelle aus dem Unterrichtsmaterial unten einen übersichtlichen Lernzettel${part}. Benutze NUR diese Zeilenarten:\n## Überschrift eines Themenabschnitts\n- kurzer Stichpunkt, wichtige **Fachbegriffe** fett\nDEF: Begriff = kurze Erklärung in einem Satz\nBSP: kurzes Beispiel (nur wenn im Material eines steht)\nMERKE: der wichtigste Satz des Abschnitts\nRegeln: Übernimm die Aussagen möglichst wörtlich aus dem Material und kürze sie nur. Erfinde KEINE eigenen Definitionen oder Erklärungen: DEF nur, wenn das Material den Begriff erklärt. Lass nichts weg, was prüfungsrelevant ist. Fachbegriffe exakt aus dem Material übernehmen. Schreib DEF:, BSP: und MERKE: immer am Zeilenanfang, ohne Spiegelstrich und ohne Fettdruck. Keine Einleitung, kein Schlusssatz.\n\nMATERIAL:\n${ctx}`;
 async function makeNote(m,btn){const raw=await matText(m),src=/\[(Folie|Seite) \d+\]/.test(raw)?cleanText(raw)||raw:raw;let text;
  if(!S.ai)text=ruleNote(m.name,src);
- else{const bl=noteBlocks(src,S.ai.ctx>=20000?6000:1800).slice(0,40),np=bl.length;
+ else{const bl=noteBlocks(src,S.ai.ctx>=20000?5000:1100).slice(0,60),np=bl.length;
   // Zwischenstand speichern: bricht die KI ab, geht es beim nächsten Tippen ab dem letzten fertigen Block weiter
   const did='draft_'+m.id,old=await S.store.get('notes',did).catch(()=>null);const res=old&&old.v===2&&old.chars===src.length?old.res:[];
   for(let k=res.length;k<np;k++){if(btn)btn.textContent=`KI schreibt … Teil ${k+1} von ${np}`;const ctx=bl[k].sl.map(s=>(s.title?s.title+'\n':'')+s.lines.join('\n')).join('\n\n').slice(0,S.ai.ctx>=20000?7000:2200);
    let r={titel:'',erkl:'',merke:''};try{r=parseBlock((await ask(ZBLOCK(ctx),{max:S.ai.kind==='local'?420:700})).text)}catch(e){if(/GPU|Grafik|neu starten/i.test(e.message||''))throw e;console.warn('Block',k,e)}
    res.push(r);await S.store.set('notes',did,{id:did,draft:true,v:2,chars:src.length,res});await new Promise(r=>setTimeout(r,S.ai.kind==='local'?800:100))}
-  const out=['# '+m.name];bl.forEach((b,k)=>{const r=res[k]||{};const t0=b.sl[0].title;out.push('## '+(r.titel||t0||'Abschnitt '+(k+1)));if(r.erkl)out.push('ERKL: '+r.erkl);
-   b.sl.forEach((s,i)=>{const ls=slideLines(s);const td=s.title&&defOf(s.title);if(td&&td.term)ls.unshift('DEF: '+td.term+' = '+td.expl);if(!ls.length)return;if(s.title&&(b.sl.length>1||r.titel&&r.titel!==s.title))out.push('### '+s.title);out.push(...ls)});
+  const out=['# '+m.name],seen=new Set();bl.forEach((b,k)=>{const r=res[k]||{};const t0=b.sl[0].title;out.push('## '+(r.titel||t0||'Abschnitt '+(k+1)));if(r.erkl)out.push('ERKL: '+r.erkl);
+   b.sl.forEach((s,i)=>{const td=s.title&&defOf(s.title);const ls=slideLines(s).filter(l=>{const k=l.toLowerCase().replace(/[^a-zäöüß0-9]/g,'');if(k.length<3||seen.has(k))return false;seen.add(k);return true});
+    if(td&&td.term){const k='def'+td.term.toLowerCase();if(!seen.has(k)){seen.add(k);ls.unshift('DEF: '+td.term+' = '+td.expl)}}else if(ls.length&&s.title&&!seen.has('h'+s.title)&&(b.sl.length>1||r.titel&&r.titel!==s.title)){seen.add('h'+s.title);out.push('### '+s.title)}out.push(...ls)});
    if(r.merke)out.push('MERKE: '+r.merke)});
   text=out.join('\n');await S.store.del('notes',did).catch(()=>{})}
  const n={id:m.id,mat:m.id,name:m.name,text,ai:S.ai?S.ai.kind:'none',created:Date.now()};await S.store.set('notes',m.id,n);return n}
