@@ -201,7 +201,7 @@ function mkIdb(){return new Promise((res,rej)=>{const r=indexedDB.open('physio-l
 async function init(){
  try{S.store=await mkIdb()}catch(e){S.store=mkLocal();status('Dieser Browser erlaubt keinen großen Speicher. Bitte die App nicht im privaten Modus öffnen.')}
  try{navigator.storage?.persist?.()}catch(e){}
- setupAI();load();
+ crashGuard();setupAI();load();
 }
 async function load(){
  try{S.mats=(await S.store.list('mats')).sort((a,b)=>b.created-a.created);S.decks=(await S.store.list('decks')).sort((a,b)=>b.created-a.created)}catch(e){status('Laden fehlgeschlagen: '+e.message)}
@@ -330,9 +330,14 @@ const LM={klein:{id:'Qwen3-0.6B-q4f16_1-MLC',l:'Klein: ca. 0,5 GB, für ältere 
 const hasGPU=!!navigator.gpu;
 let eng=null,engId='',engP=null,lmOk=0;
 function lmProg(p){$('#lmProgW').hidden=false;$('#lmBar').style.width=Math.round((p.progress||0)*100)+'%';$('#lmInfo').textContent=(p.progress<1?'Lade KI … '+Math.round((p.progress||0)*100)+' %':'KI bereit.')+(p.text?' ('+String(p.text).slice(0,90)+')':'');if(p.progress<1)status('Die App-eigene KI wird geladen: '+Math.round((p.progress||0)*100)+' %. Beim ersten Mal dauert das ein paar Minuten.');else status('')}
+// Grafikkarte schonen: WebLLM rechnet den Eingabetext in Blöcken von bis zu 1024 Wörtern am Stück.
+// Auf schwächeren Grafikkarten (und unter Windows mit 2-Sekunden-Zeitlimit) führt das zum Absturz.
+// Kleinere Blöcke = jeder Rechenschritt ist kurz, die Antwort kommt nur etwas später.
+const IS_MOBILE=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||navigator.userAgentData?.mobile;
+function tameGPU(e){try{const size=+(lsGet('pl_chunk')||(IS_MOBILE?128:256));for(const p of e.loadedModelIdToPipeline?.values?.()||[])if(p&&p.prefillChunkSize>size)p.prefillChunkSize=size}catch(err){console.warn('tameGPU',err)}}
 async function engine(){const id=LM[lsGet('pl_lm')||'mittel'].id;if(eng&&engId===id)return eng;if(engP&&engId===id)return engP;
  if(!hasGPU)throw new Error('Dieser Browser kann die App-eigene KI nicht ausführen (WebGPU fehlt). Nutze ein aktuelles Chrome, Edge oder Safari, oder unter „Mehr“ den Modus „Ohne KI“.');
- engId=id;engP=(async()=>{await vlmFree();const w=await import(WL);if(eng){try{await eng.unload()}catch(e){}eng=null}eng=await w.CreateMLCEngine(id,{initProgressCallback:lmProg});return eng})();
+ engId=id;engP=(async()=>{await vlmFree();const w=await import(WL);if(eng){try{await eng.unload()}catch(e){}eng=null}lsSet('pl_lm_run',id);eng=await w.CreateMLCEngine(id,{initProgressCallback:lmProg});tameGPU(eng);return eng})();
  try{const e=await engP;status('');return e}catch(e){engP=null;engId='';throw new Error('Die App-eigene KI konnte nicht starten ('+(e.message||e)+'). Tipp: unter „Mehr“ eine kleinere KI wählen.')}}
 const clean=t=>String(t||'').replace(/<think>[\s\S]*?(<\/think>|$)/g,'').trim();
 function mkLM(){const run=async(input,opts={})=>{const e=await engine();
@@ -344,13 +349,13 @@ function mkLM(){const run=async(input,opts={})=>{const e=await engine();
  const GPUERR=/disposed|Device was lost|DEVICE_REMOVED|DEVICE_HUNG|requestDevice|GPUDevice|out of memory|OOM/i;
  const gpuDead=async()=>{try{const ad=await navigator.gpu.requestAdapter();if(!ad)return true;const d=await ad.requestDevice();d.destroy();return false}catch(e){return true}};
  const RESET='Die Grafikkarte hat sich kurz zurückgesetzt (das kann bei langen KI-Aufgaben passieren). Bitte den Browser einmal ganz schließen und neu öffnen, dann nochmal auf den Knopf tippen. Schon fertige Teile bleiben gespeichert.';
- const f=async(input,opts={})=>{try{const r=await run(input,opts);lmOk++;return r}catch(err){let msg=String(err&&err.message||err);
+ const f=async(input,opts={})=>{try{const r=await run(input,opts);lmOk++;lsSet('pl_lm_run','');return r}catch(err){let msg=String(err&&err.message||err);
    if(!GPUERR.test(msg))throw err;
    eng=null;engP=null;engId='';
    if(await gpuDead())throw new Error(RESET);
    // Grafikkarte kurz überlastet: KI neu starten und denselben Schritt einmal wiederholen
    status('Die Grafikkarte war kurz überlastet. Die KI startet neu …');await new Promise(r=>setTimeout(r,2500));
-   try{const r=await run(input,opts);lmOk++;status('');return r}catch(e2){msg=String(e2&&e2.message||e2);if(!GPUERR.test(msg))throw e2}
+   try{const r=await run(input,opts);lmOk++;lsSet('pl_lm_run','');status('');return r}catch(e2){msg=String(e2&&e2.message||e2);if(!GPUERR.test(msg))throw e2}
    eng=null;engP=null;engId='';
    if(await gpuDead())throw new Error(RESET);
    if(lmOk>0)throw new Error('Die Grafikkarte dieses Geräts ist gerade überlastet. Bitte schließe andere Tabs oder Programme und tippe nochmal auf den Knopf. Schon fertige Teile bleiben gespeichert.');
@@ -359,6 +364,11 @@ function mkLM(){const run=async(input,opts={})=>{const e=await engine();
    lsSet('pl_lm',down);setupAI();throw new Error('Die KI „'+LM[cur].l.split(':')[0]+'“ war zu groß für den Grafikspeicher dieses Geräts. Ich habe auf „'+LM[down].l.split(':')[0]+'“ umgestellt. Bitte lade die Seite einmal neu (F5, am Handy nach unten ziehen) und tippe dann nochmal auf den Knopf.')}};
  f.limits=async()=>({images:false});f.ctx=4000;f.kind='local';return f}
 function aiMode(){return lsGet('pl_ai')||(hasGPU?'local':'none')}
+// Ist die Seite beim letzten Mal mitten im KI-Start abgestürzt (typisch am Handy bei zu wenig Speicher)?
+// Dann automatisch eine Stufe kleiner wählen.
+addEventListener('pagehide',()=>{if(!engP||eng)lsSet('pl_lm_run','')});
+function crashGuard(){const r=lsGet('pl_lm_run');if(!r)return;lsSet('pl_lm_run','');const cur=lsGet('pl_lm')||'mittel',down={gross:'mittel',mittel:'klein'}[cur];
+ if(IS_MOBILE&&down&&LM[cur].id===r){lsSet('pl_lm',down);setTimeout(()=>status('Die KI „'+LM[cur].l.split(':')[0]+'“ war für dieses Gerät zu groß, die Seite ist dabei neu gestartet. Ich habe auf „'+LM[down].l.split(':')[0]+'“ umgestellt.'),800)}}
 function setupAI(){const mode=aiMode(),k=lsGet('pl_key'),m=lsGet('pl_model');
  S.ai=mode==='gemini'&&k&&m?mkGemini(k,m):mode==='local'&&hasGPU&&lsGet('pl_lm_ok')?mkLM():null;
  document.querySelectorAll('[name=aim]').forEach(r=>r.checked=r.value===mode);$('#lmBox').hidden=mode!=='local';$('#gemBox').hidden=mode!=='gemini';
@@ -398,25 +408,38 @@ function parseQA(t){const out=[];let cur=null,last='';
   else if(m=l.match(/^(?:A|Antwort)\s*:\s*(.+)/i))cur.a=m[1].trim(),last='a'
   else if(l&&(last==='a'||last==='model'||last==='why'))cur[last]+='\n'+raw.trim()}
  return out}
-const FMT_CARD='Antworte NUR in genau diesem Format, ohne Einleitung:\nF: Frage\nA: Antwort\n\nF: nächste Frage\nA: nächste Antwort';
+const FMT_CARD='Antworte NUR in genau diesem Format, ohne Einleitung und ohne Nummern:\nF: Frage\nA: Antwort\n\nF: nächste Frage\nA: nächste Antwort\n\nSo sieht eine gute Karte aus (nur als Muster, Inhalt NICHT übernehmen):\nF: Welcher Nerv innerviert den M. deltoideus?\nA: N. axillaris';
 const FMT_MC='Antworte NUR in genau diesem Format, ohne Einleitung:\nF: Frage\nA) Antwortmöglichkeit\nB) Antwortmöglichkeit\nC) Antwortmöglichkeit\nD) Antwortmöglichkeit\nRichtig: B\nWarum: kurze Begründung\n\n(dann die nächste Frage genauso)';
 const FMT_OPEN='Antworte NUR in genau diesem Format, ohne Einleitung:\nF: Frage\nM: Musterantwort in 2 bis 4 Sätzen\n\n(dann die nächste Frage genauso)';
 async function askItems(prompt){return parseQA((await ask(prompt)).text)}
 async function askJSON(prompt){const r=await ask(prompt,{json:true});const t=r.text,a=t.search(/[\[{]/),b=Math.max(t.lastIndexOf(']'),t.lastIndexOf('}'));if(a<0)throw new Error('Die KI hat kein passendes Ergebnis geliefert. Bitte nochmal versuchen.');let v=JSON.parse(t.slice(a,b+1));if(v&&!Array.isArray(v)&&!('punkte' in v)){const arr=Object.values(v).find(Array.isArray);if(arr)v=arr}return v}
-async function context(topic,max=S.ai?.ctx||60000){const parts=[];for(const id of S.sel){const m=S.mats.find(x=>x.id===id);if(m)parts.push({name:m.name,t:await matText(m)})}
- if(!parts.length)return'';const tot=parts.reduce((s,p)=>s+p.t.length,0);
- if(tot<=max)return parts.map(p=>'### '+p.name+'\n'+p.t).join('\n\n');
- const ws=(topic||'').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>3),pcs=[];
- parts.forEach((p,pi)=>{for(let i=0;i<p.t.length;i+=2500)pcs.push({pi,i,t:p.t.slice(i,i+2500)})});
- pcs.forEach(x=>{const l=x.t.toLowerCase();x.s=ws.reduce((s,w)=>s+l.split(w).length-1,0)+Math.random()});
- const pick=pcs.sort((a,b)=>b.s-a.s).slice(0,Math.floor(max/2500)).sort((a,b)=>a.pi-b.pi||a.i-b.i);
- return pick.map(x=>'### '+parts[x.pi].name+' (Ausschnitt)\n'+x.t).join('\n\n')}
+// Stoff für die KI auswählen: in Folien/Absätze zerlegen, passende Stücke zum Thema suchen.
+// Ohne Thema läuft ein Zeiger durch den Stoff, damit jede Runde neue Inhalte bekommt.
+const stem=w=>w.toLowerCase().slice(0,Math.max(4,Math.min(w.length-2,8)));
+async function pieces(){const out=[];for(const id of S.sel){const m=S.mats.find(x=>x.id===id);if(!m)continue;const raw=await matText(m);const t=/\[(Folie|Seite) \d+\]/.test(raw)?cleanText(raw)||raw:raw;
+  const bl=t.split(/\n(?=\[(?:Folie|Seite) \d+\])|\n\s*\n/).map(x=>x.trim()).filter(x=>x.replace(/\[(?:Folie|Seite) \d+\]/,'').trim().length>15);
+  let cur='';for(const x of bl){if(cur&&cur.length+x.length>900){out.push({name:m.name,t:cur});cur=''}cur+=(cur?'\n':'')+x}if(cur)out.push({name:m.name,t:cur})}
+ return out}
+async function context(topic,max=S.ai?.ctx||60000,o={}){const ps=await pieces();if(!ps.length)return'';
+ const tot=ps.reduce((s,p)=>s+p.t.length,0);const fmt=arr=>{let name='',r='';for(const p of arr){if(p.name!==name){r+=(r?'\n\n':'')+'### '+p.name+'\n';name=p.name}else r+='\n';r+=p.t}return r};
+ if(tot<=max)return fmt(ps);
+ const ws=[...new Set((topic||'').toLowerCase().match(WRE)||[])].filter(w=>!STOP.has(w)).map(stem);
+ let idx;
+ if(ws.length){const df=w=>ps.filter(p=>p.t.toLowerCase().includes(w)).length;const idf={};ws.forEach(w=>idf[w]=Math.log(1+ps.length/(1+df(w))));
+  ps.forEach((p,i)=>{const l=p.t.toLowerCase();p.i=i;p.s=ws.reduce((a,w)=>a+Math.min(3,l.split(w).length-1)*idf[w],0)});
+  const hit=ps.filter(p=>p.s>0).sort((a,b)=>b.s-a.s);idx=[];let n=0;for(const p of hit){if(n+p.t.length>max)continue;idx.push(p.i);n+=p.t.length}
+  if(!idx.length)ws.length=0}
+ if(!ws.length){const start=o.cursor!=null?o.cursor%ps.length:Math.floor(Math.random()*ps.length);idx=[];let n=0;for(let k=0;k<ps.length;k++){const i=(start+k)%ps.length;if(n+ps[i].t.length>max&&idx.length)break;idx.push(i);n+=ps[i].t.length}if(o.cursor!=null)o.next=start+idx.length}
+ return fmt(idx.sort((a,b)=>a-b).map(i=>ps[i]))}
 const ROLE='Du unterstützt Auszubildende an einer Berufsfachschule für Physiotherapie in Deutschland beim Lernen. Antworte auf Deutsch, fachlich korrekt (deutsche und lateinische Fachbegriffe), verständlich.';
 
-async function gen(topic,n,mk,btn,ok=x=>x.q&&x.a){if(!S.ai)throw new Error(NOAI);const big=S.ai.ctx>=20000,per=big?n:4,out=[];let fails=0;
+async function gen(topic,n,mk,btn,ok=x=>x.q&&x.a){if(!S.ai)throw new Error(NOAI);const big=S.ai.ctx>=20000,per=big?n:4,out=[];let fails=0;const cur={cursor:Math.floor(Math.random()*1000)};
+ const all=await selText(),norm=q=>q.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
  for(let r=0;out.length<n&&r<Math.ceil(n/per)+3;r++){if(!big)btn.textContent=`KI arbeitet … ${out.length} von ${n}`;
-  const ctx=await context(topic);if(!ctx)throw new Error('Bitte erst Stoff auswählen.');if(!big&&r)await new Promise(z=>setTimeout(z,1000));
-  try{const a=(await askItems(mk(Math.min(per,n-out.length),ctx))).filter(ok);for(const x of a)if(x&&x.q&&!out.some(o=>o.q===x.q))out.push(x)}catch(e){const gpu=/Grafik/.test(e.message);if(gpu&&out.length){status(e.message+' Die ersten '+out.length+' sind fertig.');break}if(big||gpu||++fails>2)throw e}}
+  const ctx=await context(topic,S.ai.ctx,cur);cur.cursor=cur.next??cur.cursor+1;if(!ctx)throw new Error('Bitte erst Stoff auswählen.');if(!big&&r)await new Promise(z=>setTimeout(z,1000));
+  const have=out.length?'\nDiese Fragen gibt es schon, stelle andere: '+out.slice(-8).map(o=>o.q).join(' | '):'';
+  try{const a=(await askItems(mk(Math.min(per,n-out.length),ctx)+have)).filter(ok).filter(x=>x&&x.q&&!out.some(o=>norm(o.q)===norm(x.q))&&!(x.a&&norm(x.a)===norm(x.q))&&!(x.a&&x.a.length>500));
+   for(const x of a){if(x.options&&x.options[x.correct]!=null){const sc=x.options.map(op=>factScore(String(op),all));if(sc[x.correct]<.5&&Math.max(...sc)>=.8)continue}out.push(x)}}catch(e){const gpu=/Grafik/.test(e.message);if(gpu&&out.length){status(e.message+' Die ersten '+out.length+' sind fertig.');break}if(big||gpu||++fails>2)throw e}}
  if(!out.length)throw new Error('Die KI hat nichts Brauchbares geliefert. Bitte nochmal versuchen oder „Ohne KI“ nutzen.');return out.slice(0,n)}
 
 // ---------- Ohne KI: feste Regeln ----------
@@ -459,7 +482,7 @@ function defOf(l){l=strip(l);let m=l.match(/^([^:=]{3,60}?)\s*(?::|=)\s*(.{3,300
   if(GENERIC.test(x))return y.length>=6?{gen:x,expl:y}:null;
   if((w.length<=3||w.length<=5&&!w.slice(1).some(v=>/^[a-zäöüß]/.test(v)))&&y.length>=6)return{term:x,expl:y};if(x.length>15&&y.length<=60)return{q:x.replace(/[,(]$/,''),a:y}}
  m=l.match(/^((?:Der|Die|Das|Unter (?:der|dem|einer|einem)?\s*)?[A-ZÄÖÜ][^\s,]{2,40}(?:\s[^\s,]{2,25}){0,2}?)\s+(ist|sind|bezeichnet|nennt man|bedeutet|beschreibt|versteht man)\s+(.{12,})$/);
- if(m&&!BADDEF.test(m[3])&&!/^(Es|Das|Dies|Er|Sie|Man|Hier|Dabei|Diese[rsm]?|Dadurch|Außerdem|Wichtig)$/i.test(m[1]))return{q:`Was ${/^sind$/i.test(m[2])?'sind':'ist'} ${m[1].replace(/^(Der|Die|Das)\s/,x=>x.toLowerCase())}?`,a:l};
+ if(m&&!BADDEF.test(m[3])&&!GENERIC.test(m[1])&&!/^(Es|Das|Dies|Er|Sie|Man|Hier|Dabei|Diese[rsm]?|Dadurch|Außerdem|Wichtig|Typisch|Häufig|Möglich|Entscheidend|Wesentlich|Besonders|Klar|Gut|Neu)$/i.test(m[1]))return{q:`Was ${/^sind$/i.test(m[2])?'sind':'ist'} ${m[1].replace(/^(Der|Die|Das)\s/,x=>x.toLowerCase())}?`,a:l};
  return null}
 function ruleCards(text,n){const out=[],seen=new Set(),add=(q,a,k)=>{q=q.trim();a=a.trim();const key=q.toLowerCase();if(q.length<3||a.length<3||seen.has(key))return;seen.add(key);out.push({q,a,k})};
  const ss=slides(text);
@@ -488,7 +511,7 @@ async function lookup(q){const ws=(q.toLowerCase().match(WRE)||[]).filter(w=>!ST
  const top=ps.filter(p=>p.s>0).sort((a,b)=>b.s-a.s).slice(0,3);
  return top.length?'Das steht dazu in deinen Unterlagen:\n\n'+top.map(p=>`„${p.name}“${p.loc?', '+p.loc:''}:\n${p.b}`).join('\n\n———\n\n')+'\n\n(Ohne KI wird nur gesucht, nicht erklärt. Für Erklärungen unter „Mehr“ die App-eigene KI einschalten.)':'Dazu habe ich in den ausgewählten Unterlagen nichts gefunden. Probier andere Stichwörter.'}
 const shuf=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
-function mcFrom(cards,n){const pool=cards.filter(c=>c.a&&c.a.length<400);const kin=c=>c.k??(c.a.length<40?3:0);if(pool.length<4)throw new Error('Für ein Quiz ohne KI braucht es mindestens 4 Karten. Wähle einen größeren Stapel oder mehr Stoff.');
+function mcFrom(cards,n){const pool=cards.filter(c=>c.a&&c.a.length<220&&!/\n|•/.test(c.a)&&c.k!==2);const kin=c=>c.k??(c.a.length<40?3:0);if(pool.length<4)throw new Error('Für ein Quiz ohne KI braucht es mindestens 4 Karten. Wähle einen größeren Stapel oder mehr Stoff.');
  return shuf(pool).slice(0,n).map(c=>{const same=pool.filter(x=>x!==c&&x.a!==c.a&&kin(x)===kin(c)),others=shuf(same.length>=3?same:pool.filter(x=>x!==c&&x.a!==c.a)).slice(0,3).map(x=>x.a),opts=shuf([c.a,...others]);return{q:c.q,options:opts,correct:opts.indexOf(c.a),why:'Richtige Antwort: '+c.a}})}
 
 // ---------- Auswahl des Stoffs ----------
@@ -542,7 +565,7 @@ async function busy(btn,txt,fn){if(S.busy)return;S.busy=true;const o=btn.textCon
 $('#kartenBox').addEventListener('click',async e=>{const t=e.target;
  const deckName=topic=>{const names=S.mats.filter(m=>S.sel.has(m.id)).map(m=>m.name);return[topic||names.slice(0,2).join(', ')+(names.length>2?' …':''),names.join(', ')]};
  if(t.id==='gen')busy(t,'Erstelle Karten …',async()=>{const topic=$('#gTopic').value.trim(),n=+$('#gN').value;
-  const cards=await gen(topic,n,(k,ctx)=>`${ROLE}\nErstelle ${k} Karteikarten aus dem Unterrichtsmaterial unten.${topic?' Schwerpunkt: '+topic+'.':''}\nRegeln: Nur Inhalte aus dem Material. Eine Frage prüft genau einen Fakt oder Zusammenhang. Antwort knapp (höchstens 3 Sätze oder kurze Stichpunkte). Mische Definitionen, Ursprung/Ansatz/Funktion/Innervation (falls vorhanden), Zusammenhänge und Praxisbezug.\n${FMT_CARD}\n\nMATERIAL:\n${ctx}`,t);
+  const cards=await gen(topic,n,(k,ctx)=>`${ROLE}\nErstelle ${k} Karteikarten aus dem Unterrichtsmaterial unten.${topic?' Schwerpunkt: '+topic+'.':''}\nRegeln: Nur Inhalte, die wirklich im Material stehen; nichts dazuerfinden. Jede Frage prüft genau einen Fakt oder Zusammenhang und ist ohne das Material verständlich (kein „laut Folie“, kein „im Text“). Antwort knapp: ein Satz oder kurze Stichpunkte, Fachbegriffe genau wie im Material. Mische Definitionen, Ursprung/Ansatz/Funktion/Innervation (falls vorhanden), Ursache-Wirkung und Praxisbezug.\n${FMT_CARD}\n\nMATERIAL:\n${ctx}`,t);
   const all=await selText();cards.forEach(c=>{if(factScore(c.a,all)<.7)c.chk=1});const[nm,src]=deckName(topic);status('');S.deck=mkDeck(nm,cards,src);renderKarten()});
  if(t.id==='genR')busy(t,'Erstelle …',async()=>{const txt=await selText();if(!txt.trim())throw new Error('Bitte erst Stoff auswählen.');const n=+$('#gN').value,topic=$('#gTopic').value.trim();
   let cards=ruleCards(txt,n*3);if(topic){const tl=topic.toLowerCase();const hit=cards.filter(c=>(c.q+c.a).toLowerCase().includes(tl));if(hit.length)cards=hit}cards=cards.slice(0,n);
@@ -610,7 +633,7 @@ $('#quizBox').addEventListener('click',async e=>{const t=e.target,z=S.quiz;
  if(t.id==='qGo')busy(t,'Erstelle Fragen …',async()=>{const topic=$('#qTopic').value.trim(),n=+$('#qN').value,src=$('#qSrc').value;let type=$('#qType').value,qs;
   if(src.startsWith('d:')){type='mc';qs=mcFrom(S.decks.find(d=>d.id===src.slice(2)).cards,n)}
   else if(src==='rule'){type='mc';const txt=await selText();if(!txt.trim())throw new Error('Bitte erst Stoff auswählen.');qs=mcFrom(ruleCards(txt,n*4),n)}
-  else{qs=await gen(topic,n,(k,ctx)=>type==='mc'?`${ROLE}\nErstelle ${k} Multiple-Choice-Fragen im Stil einer Physiotherapie-Prüfung aus dem Material unten.${topic?' Schwerpunkt: '+topic+'.':''} Je 4 Antwortmöglichkeiten, genau eine richtig, plausible falsche Antworten. Die richtige Position zufällig verteilen. \n${FMT_MC}\n\nMATERIAL:\n${ctx}`
+  else{qs=await gen(topic,n,(k,ctx)=>type==='mc'?`${ROLE}\nErstelle ${k} Multiple-Choice-Fragen im Stil einer Physiotherapie-Prüfung aus dem Material unten.${topic?' Schwerpunkt: '+topic+'.':''} Je 4 Antwortmöglichkeiten, genau eine richtig; die richtige steht wörtlich so im Material. Die falschen sind plausibel, aber eindeutig falsch (z. B. ein anderer Muskel, Nerv oder Wert aus demselben Thema). Die richtige Position zufällig verteilen. Prüfe am Ende, ob „Richtig:“ wirklich auf die richtige Antwort zeigt. \n${FMT_MC}\n\nMATERIAL:\n${ctx}`
    :`${ROLE}\nErstelle ${k} offene Prüfungsfragen (wie in der mündlichen oder schriftlichen Physio-Prüfung) aus dem Material unten.${topic?' Schwerpunkt: '+topic+'.':''}\n${FMT_OPEN}\n\nMATERIAL:\n${ctx}`,t,type==='mc'?x=>x.q&&x.options&&x.options.filter(Boolean).length>=3&&x.correct>=0:x=>x.q&&x.model);
    if(type==='mc'){qs=qs.filter(q=>Array.isArray(q.options)&&q.options[q.correct]).map(q=>{const o=q.options.map((x,i)=>({x,i})).filter(o=>o.x);return{...q,options:o.map(o=>String(o.x)),correct:o.findIndex(o=>o.i===q.correct)}});if(!qs.length)throw new Error('Die KI hat keine brauchbaren Fragen geliefert. Bitte nochmal versuchen.')}}
   status('');S.quiz={type,qs,i:0,score:0};renderQuiz()});
@@ -634,7 +657,7 @@ async function sendAsk(text,qi){if(!text||S.busy)return;
  S.busy=true;status('');
  S.chat.push({role:'user',content:text},{role:'assistant',content:'…'});renderChat();const out=$('#chat').lastElementChild;out.scrollIntoView({block:'nearest'});
  try{const hist=S.chat.filter(m=>!m.gq);const ctx=await context(hist[0].content+' '+text,Math.min(50000,S.ai.ctx));
-  let msgs=S.chat.slice(0,-1).filter(m=>!m.svg&&!m.gq);if(S.ai.kind==='local'&&msgs.length>3)msgs=msgs.slice(-3);msgs=msgs.map((m,i)=>i===0?{role:'user',content:`${ROLE} Erkläre Schritt für Schritt, mit kurzen Absätzen und Beispielen aus der Praxis. Stütze dich auf das Material, ergänze aber Grundwissen, wenn nötig, und sag dann dazu, dass es nicht aus dem Material stammt. Keine Markdown-Tabellen.\n\n${ctx?'MATERIAL:\n'+ctx:'(Kein Material ausgewählt.)'}\n\nFRAGE:\n${m.content}`}:m);
+  let msgs=S.chat.slice(0,-1).filter(m=>!m.svg&&!m.gq);if(S.ai.kind==='local'&&msgs.length>3)msgs=msgs.slice(-3);msgs=msgs.map((m,i)=>i===0?{role:'user',content:`${ROLE} Erkläre Schritt für Schritt, mit kurzen Absätzen und Beispielen aus der Praxis. Stütze dich auf das Material und nenne die Fachbegriffe genau wie dort. Ergänze Grundwissen nur, wenn nötig, und sag dann dazu, dass es nicht aus dem Material stammt. Wenn du etwas nicht sicher weißt, sag das ehrlich statt zu raten. Keine Markdown-Tabellen.\n\n${ctx?'MATERIAL:\n'+ctx:'(Kein Material ausgewählt.)'}\n\nFRAGE:\n${m.content}`}:m);
   const r=await ask(msgs,{cache:false,onText:({text})=>{out.textContent=text}});S.chat[S.chat.length-1].content=r.text.replace(/\*\*/g,'').replace(/^#+\s*/gm,'')}
  catch(e){S.chat.splice(-2,2);status(e.message)}
  S.busy=false;renderChat()}
