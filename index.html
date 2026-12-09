@@ -115,6 +115,7 @@ body.zmode .top,body.zmode nav{display:none!important}body.zmode main{padding-to
 @media (max-width:600px){.paper.mz{font-size:17px}.mz .zhead h2{font-size:27px}.msec h3{font-size:20px}}
 .ztool{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;padding:10px 4px;background:var(--bg);border-bottom:1px solid var(--line);margin-bottom:6px}
 .zdesk{background:light-dark(#dfe5e8,#111618);margin:0 -16px;padding:18px 12px 40px;min-height:90vh}
+.stopbtn{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;background:#c0392b;color:#fff;font-weight:700;border:0;border-radius:999px;padding:12px 26px;box-shadow:0 6px 20px rgba(0,0,0,.25)}.stopbtn[hidden]{display:none}
 .paper{box-sizing:border-box;color-scheme:light;background:#fff;color:#1d2b30;max-width:820px;margin:0 auto;padding:36px 40px;box-shadow:0 6px 28px rgba(0,0,0,.18);border-radius:6px}
 @media (max-width:600px){.paper{padding:18px 14px}.zdesk{padding:10px 4px 30px}}
 @media print{.top,nav,#status,.noprint,.ztool{display:none!important}.zdesk{background:none;padding:0;margin:0}.paper{box-shadow:none;padding:0;max-width:none}body{padding:0;background:#fff}main{padding:0}.zsec{border-color:#ccc}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
@@ -412,19 +413,25 @@ const b64=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(String(f.re
 const partsText=j=>(j.candidates?.[0]?.content?.parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join('');
 async function gErr(r){let m='';try{m=(await r.json()).error?.message||''}catch(e){}
  const e=new Error(r.status===429?'Das Limit der kostenlosen KI ist gerade erreicht. Bitte in ein paar Minuten (oder morgen) nochmal versuchen.':(r.status===400||r.status===403)&&/key/i.test(m)?'Der KI-Schlüssel ist ungültig. Bitte unter „Mehr“ prüfen.':'KI-Fehler: '+(m||r.status));e.code=r.status===429?'rate_limited':'';return e}
+// Stopp-Knopf: laufende KI-Antworten und -Aufgaben sofort abbrechen
+const STOPERR='Abgebrochen.';let abortC=null;
+const chkStop=()=>{if(abortC?.signal.aborted)throw new Error(STOPERR)};
+function stopAI(){if(!abortC||abortC.signal.aborted)return;abortC.abort();try{eng&&eng.interruptGenerate()}catch(e){}const b=document.getElementById('stopBtn');if(b){b.disabled=true;b.textContent='Wird gestoppt …'}}
+function busyOn(){S.busy=true;abortC=new AbortController();let b=document.getElementById('stopBtn');if(!b){b=document.createElement('button');b.id='stopBtn';b.className='stopbtn';b.onclick=stopAI;document.body.appendChild(b)}b.disabled=false;b.textContent='■ Stopp';b.hidden=false}
+function busyOff(){S.busy=false;abortC=null;const b=document.getElementById('stopBtn');if(b)b.hidden=true}
 function mkGemini(key,model){const f=async(input,opts={})=>{
   const msgs=typeof input==='string'?[{role:'user',content:input}]:input;
   const contents=msgs.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}));
   for(const b of opts.images||[])contents[contents.length-1].parts.push({inline_data:{mime_type:b.type||'image/jpeg',data:await b64(b)}});
   const body={contents,generationConfig:{temperature:.4,...(opts.json?{responseMimeType:'application/json'}:{})}};
   const st=!!opts.onText;let r;
-  try{r=await fetch(GAPI+'models/'+model+':'+(st?'streamGenerateContent?alt=sse':'generateContent'),{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify(body)})}catch(e){throw new Error('Keine Internetverbindung. Die KI braucht Internet, Karten lernen geht auch offline.')}
+  chkStop();try{r=await fetch(GAPI+'models/'+model+':'+(st?'streamGenerateContent?alt=sse':'generateContent'),{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify(body),signal:abortC?.signal})}catch(e){if(e.name==='AbortError')throw new Error(STOPERR);throw new Error('Keine Internetverbindung. Die KI braucht Internet, Karten lernen geht auch offline.')}
   if(!r.ok)throw await gErr(r);
   if(!st)return{text:partsText(await r.json())};
   const rd=r.body.getReader(),dec=new TextDecoder();let buf='',text='';
-  for(;;){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
+  for(;;){let done,value;try{({done,value}=await rd.read())}catch(e){if(abortC?.signal.aborted)break;throw e}if(done)break;buf+=dec.decode(value,{stream:true});let i;
    while((i=buf.indexOf('\n'))>=0){const l=buf.slice(0,i).trim();buf=buf.slice(i+1);if(l.startsWith('data:')){try{text+=partsText(JSON.parse(l.slice(5)));opts.onText({text})}catch(e){}}}}
-  return{text}};
+  return{text,aborted:!!abortC?.signal.aborted}};
  f.limits=async()=>({images:true});f.ctx=60000;f.kind='gemini';return f}
 async function pickModel(key){const r=await fetch(GAPI+'models?pageSize=200',{headers:{'x-goog-api-key':key}}).catch(()=>{throw new Error('Keine Internetverbindung.')});if(!r.ok)throw await gErr(r);
  const ok=((await r.json()).models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace('models/',''));
@@ -447,12 +454,12 @@ async function engine(){const id=LM[lsGet('pl_lm')||'mittel'].id;if(eng&&engId==
  engId=id;engP=(async()=>{await vlmFree();const w=await import(WL);if(eng){try{await eng.unload()}catch(e){}eng=null}lsSet('pl_lm_run',id);eng=await w.CreateMLCEngine(id,{initProgressCallback:lmProg});tameGPU(eng);return eng})();
  try{const e=await engP;status('');return e}catch(e){engP=null;engId='';throw new Error('Die App-eigene KI konnte nicht starten ('+(e.message||e)+'). Tipp: unter „Mehr“ eine kleinere KI wählen.')}}
 const clean=t=>String(t||'').replace(/<think>[\s\S]*?(<\/think>|$)/g,'').trim();
-function mkLM(){const run=async(input,opts={})=>{const e=await engine();
+function mkLM(){const run=async(input,opts={})=>{chkStop();const e=await engine();chkStop();
   const msgs=[{role:'system',content:'/no_think Du bist ein Lernassistent für die Physiotherapie-Ausbildung und antwortest immer auf Deutsch.'},...(typeof input==='string'?[{role:'user',content:input}]:input.map(m=>({role:m.role,content:m.content})))];
   const req={messages:msgs,temperature:opts.temp??.3,max_tokens:opts.max||1400,extra_body:{enable_thinking:false}};
-  if(opts.onText){const it=await e.chat.completions.create({...req,stream:true});let t='';for await(const c of it){t+=c.choices?.[0]?.delta?.content||'';opts.onText({text:clean(t)})}return{text:clean(t)}}
-  let r;try{r=await e.chat.completions.create(opts.json?{...req,response_format:{type:'json_object'}}:req)}catch(err){if(!opts.json)throw err;r=await e.chat.completions.create(req)}
-  return{text:clean(r.choices[0].message.content)}};
+  if(opts.onText){const it=await e.chat.completions.create({...req,stream:true});let t='';for await(const c of it){if(abortC?.signal.aborted){try{e.interruptGenerate()}catch(x){}break}t+=c.choices?.[0]?.delta?.content||'';opts.onText({text:clean(t)})}return{text:clean(t),aborted:!!abortC?.signal.aborted}}
+  let r;try{r=await e.chat.completions.create(opts.json?{...req,response_format:{type:'json_object'}}:req)}catch(err){chkStop();if(!opts.json)throw err;r=await e.chat.completions.create(req)}
+  chkStop();return{text:clean(r.choices[0].message.content)}};
  const GPUERR=/disposed|Device was lost|DEVICE_REMOVED|DEVICE_HUNG|requestDevice|GPUDevice|out of memory|OOM/i;
  const gpuDead=async()=>{try{const ad=await navigator.gpu.requestAdapter();if(!ad)return true;const d=await ad.requestDevice();d.destroy();return false}catch(e){return true}};
  const RESET='Die Grafikkarte hat sich kurz zurückgesetzt (das kann bei langen KI-Aufgaben passieren). Bitte den Browser einmal ganz schließen und neu öffnen, dann nochmal auf den Knopf tippen. Schon fertige Teile bleiben gespeichert.';
@@ -784,7 +791,7 @@ function renderKarten(){const B=$('#kartenBox');
  renderSrc()}
 function parseCards(t){const out=[];for(const l of t.split(/\r?\n/)){const m=l.split(/\t| ; |;| - | – /);if(m.length>=2&&m[0].trim()&&m.slice(1).join(' ').trim())out.push({q:m[0].trim(),a:m.slice(1).join('; ').trim()})}return out}
 function mkDeck(name,cards,src){const d={id:uid(),name,src:src||'',created:Date.now(),cards:cards.map(c=>({id:uid(),q:String(c.q||''),a:String(c.a||''),box:0,due:0,...(c.chk?{chk:1}:{})}))};S.decks.unshift(d);saveDeck(d);return d}
-async function busy(btn,txt,fn){if(S.busy)return;S.busy=true;const o=btn.textContent;btn.disabled=true;btn.textContent=txt;try{await fn()}catch(e){status(e.message)}finally{S.busy=false;btn.disabled=false;btn.textContent=o}}
+async function busy(btn,txt,fn){if(S.busy)return;busyOn();const o=btn.textContent;btn.disabled=true;btn.textContent=txt;try{await fn()}catch(e){status(e.message)}finally{busyOff();btn.disabled=false;btn.textContent=o}}
 $('#kartenBox').addEventListener('click',async e=>{const t=e.target;
  const deckName=topic=>{const names=S.mats.filter(m=>S.sel.has(m.id)).map(m=>m.name);return[topic||names.slice(0,2).join(', ')+(names.length>2?' …':''),names.join(', ')]};
  if(t.id==='gen')busy(t,'Erstelle Karten …',async()=>{const topic=$('#gTopic').value.trim(),n=+$('#gN').value;
@@ -883,24 +890,24 @@ async function sendAsk(text,qi){if(!text||S.busy)return;
  if(!S.ai){if(!S.sel.size)return status('Bitte oben erst Stoff auswählen.');if(qi!=null&&qi!==1)return status('Dieser Vorschlag braucht die KI. Ohne KI gehen „Zusammenfassung“ und die Suche im Stoff.');
   let ans;if(qi===1){ans=[];for(const id of S.sel){const m=S.mats.find(x=>x.id===id);if(m)ans.push(ruleSummary(m.name,await matText(m)))}ans=ans.join('\n\n————\n\n')+'\n\n(Automatisch ohne KI zusammengestellt.)'}else ans=await lookup(text);
   S.chat.push({role:'user',content:qi===1?'Zusammenfassung (ohne KI)':text,gq:1},{role:'assistant',content:ans,gq:1});renderChat();return}
- S.busy=true;status('');
+ busyOn();status('');
  S.chat.push({role:'user',content:text},{role:'assistant',content:'…'});renderChat();const out=$('#chat').lastElementChild;out.scrollIntoView({block:'nearest'});
  try{const hist=S.chat.filter(m=>!m.gq);const ctx=await context(hist[0].content+' '+text,Math.min(50000,S.ai.ctx));
   let msgs=S.chat.slice(0,-1).filter(m=>!m.svg&&!m.gq);if(S.ai.kind==='local'&&msgs.length>3)msgs=msgs.slice(-3);msgs=msgs.map((m,i)=>i===0?{role:'user',content:`${ROLE} Erkläre Schritt für Schritt, mit kurzen Absätzen und Beispielen aus der Praxis. Stütze dich auf das Material und nenne die Fachbegriffe genau wie dort. Ergänze Grundwissen nur, wenn nötig, und sag dann dazu, dass es nicht aus dem Material stammt. Wenn du etwas nicht sicher weißt, sag das ehrlich statt zu raten. Keine Markdown-Tabellen.\n\n${ctx?'MATERIAL:\n'+ctx:'(Kein Material ausgewählt.)'}\n\nFRAGE:\n${m.content}`}:m);
-  const r=await ask(msgs,{cache:false,onText:({text})=>{out.textContent=text}});S.chat[S.chat.length-1].content=r.text.replace(/\*\*/g,'').replace(/^#+\s*/gm,'')}
+  const r=await ask(msgs,{cache:false,onText:({text})=>{out.textContent=text}});S.chat[S.chat.length-1].content=r.text.replace(/\*\*/g,'').replace(/^#+\s*/gm,'')+(r.aborted?'\n\n(abgebrochen)':'');if(r.aborted&&!r.text.trim())S.chat.splice(-2,2)}
  catch(e){S.chat.splice(-2,2);status(e.message)}
- S.busy=false;renderChat()}
+ busyOff();renderChat()}
 $('#askF').onsubmit=e=>{e.preventDefault();const t=$('#askIn').value.trim();$('#askIn').value='';sendAsk(t)};
 $('#askIn').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('#askF').requestSubmit()}};
 
-async function drawGfx(topic){if(S.busy)return;if(!S.ai||S.ai.kind!=='gemini')return status('Beschriftete Grafiken kann die kleine App-eigene KI nicht zuverlässig zeichnen. Dafür unter „Mehr“ den Modus Google Gemini wählen (kostenlos mit Schlüssel).');S.busy=true;status('');
+async function drawGfx(topic){if(S.busy)return;if(!S.ai||S.ai.kind!=='gemini')return status('Beschriftete Grafiken kann die kleine App-eigene KI nicht zuverlässig zeichnen. Dafür unter „Mehr“ den Modus Google Gemini wählen (kostenlos mit Schlüssel).');busyOn();status('');
  S.chat.push({role:'user',content:'Grafik: '+topic,gq:1},{role:'assistant',content:'Zeichne Grafik …',gq:1});renderChat();$('#chat').lastElementChild.scrollIntoView({block:'nearest'});
  try{const ctx=await context(topic,Math.min(20000,S.ai.ctx));
   const r=await ask(`${ROLE}\nZeichne eine beschriftete, schematische Lerngrafik als SVG zum Thema: ${topic}\nVorgaben: viewBox="0 0 800 600", zuerst ein weißes Hintergrund-Rechteck, klare flächige Formen in wenigen ruhigen Farben, Beschriftungen in schwarzer Schrift (font-family Arial, mindestens 18px) mit dünnen Hinweislinien zum gemeinten Teil, höchstens 12 Beschriftungen, deutsche und lateinische Fachbegriffe, oben ein kurzer Titel. Beschriftungen dürfen sich nicht überlappen und nicht über den Rand ragen. Wenn eine anatomisch exakte Zeichnung schwierig ist, wähle ein klares Schema (Querschnitt, Übersicht, Ablauf mit Pfeilen). Kein Skript, keine externen Bilder.\nAntworte NUR mit dem SVG-Code.${ctx?'\n\nMATERIAL ZUR ORIENTIERUNG:\n'+ctx:''}`,{modelTier:'complex',cache:false});
   let m=r.text.match(/<svg[\s\S]*<\/svg>/i);if(!m)throw new Error('Die Grafik konnte nicht erstellt werden. Bitte nochmal versuchen.');let svg=m[0];if(!/xmlns=/.test(svg))svg=svg.replace(/<svg/i,'<svg xmlns="http://www.w3.org/2000/svg"');
   const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));S.chat[S.chat.length-1]={role:'assistant',content:topic,svg:url,gq:1}}
  catch(e){S.chat.splice(-2,2);status(e.message)}
- S.busy=false;renderChat()}
+ busyOff();renderChat()}
 $('#chat').addEventListener('click',e=>{if(S.busy)return;const cx=e.target.closest('[data-cx]');if(cx){const i=+cx.dataset.cx;let j=i+1;while(j<S.chat.length&&S.chat[j].role!=='user')j++;S.chat.splice(i,j-i);renderChat();return}
  if(e.target.closest('[data-cclr]')){dlg(`<h3>Ganzen Verlauf löschen?</h3><p>Alle Fragen und Antworten auf dieser Seite werden entfernt.</p><div class="row"><button class="co" id="ok">Löschen</button><button class="sec" data-close>Abbrechen</button></div>`);$('#ok').onclick=()=>{closeDlg();S.chat.length=0;renderChat()};return}
  const b=e.target.closest('[data-g]');if(!b)return;const i=+b.dataset.g;const q=[...S.chat.slice(0,i)].reverse().find(m=>m.role==='user'&&!m.gq);drawGfx(q?q.content.slice(0,300):'Thema der letzten Antwort')});
