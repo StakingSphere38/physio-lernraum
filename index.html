@@ -477,7 +477,7 @@ const sents=t=>slides(t).flatMap(s=>s.lines.map(l=>strip(l).replace(/^(Merke|Wic
 const GENERIC=/^(Definition|Funktion|Funktionen|Folge|Folgen|Ziel|Ziele|Maßnahmen?|Bewegungen?|Ursprung|Ansatz|Innervation|Aufgabe|Aufgaben|Ursache|Ursachen|Symptome?|Therapie|Behandlung|Diagnose|Prognose|Merkmale?|Vorteile?|Nachteile?|Kennzeichen|Lage|Verlauf|Typisch|Wirkung|Indikation|Kontraindikation(en)?|Formen|Arten|Einteilung|Ablauf|Durchführung|Bedeutung|Beschreibung)$/i;
 const BADDEF=/^(jedoch|auch|nicht|dabei|daher|also|sehr|so|zu|oft|meist|nur|noch|bereits|dann|hier|damit|eher|im|in|bei|mit|von|abhängig|möglich|wichtig|gut|gering|groß|hoch|höher|niedrig|klein)\b/i;
 function defOf(l){l=strip(l);let m=l.match(/^([^:=]{3,60}?)\s*(?::|=)\s*(.{3,300})$/);
- if(m){const x=m[1].trim(),y=m[2].trim();if(/^\d|^(vgl|z\.B|bzw|Bsp|Beispiel|Hinweis|Achtung|Tipp|Quelle|Notizen|Seite|Folie|Fasertyp)\b/i.test(x)||/^[a-zäöüß]/.test(x)&&x.split(' ').length<2||/[;]/.test(x))return null;
+ if(m){const x=m[1].trim(),y=m[2].trim();if(/^\d|^(vgl|z\.B|bzw|Bsp|Beispiel|Hinweis|Achtung|Tipp|Quelle|Notizen|Seite|Folie|Fasertyp|Merke|Merksatz|Wichtig|Beachte|Info|Fazit|Zusammenfassung|Ziel|Lernziel|Frage|Antwort|Aufgabe)\b/i.test(x)||/^[a-zäöüß]/.test(x)&&x.split(' ').length<2||/[;]/.test(x))return null;
   if(/:/.test(y))return null;const w=x.split(' ');
   if(GENERIC.test(x))return y.length>=6?{gen:x,expl:y}:null;
   if((w.length<=3||w.length<=5&&!w.slice(1).some(v=>/^[a-zäöüß]/.test(v)))&&y.length>=6)return{term:x,expl:y};if(x.length>15&&y.length<=60)return{q:x.replace(/[,(]$/,''),a:y}}
