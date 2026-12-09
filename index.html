@@ -71,6 +71,7 @@ dialog::backdrop{background:#0008}
 .zhead{background:var(--pet);color:#fff;border-radius:20px;padding:22px 24px;margin-bottom:18px}
 .zhead h2{margin:0 0 6px;font-size:clamp(24px,4vw,34px)}.zhead p{margin:0;opacity:.85;font-size:14px}
 .zsec{background:var(--card);border:1px solid var(--line);border-radius:18px;margin:0 0 16px;overflow:hidden;break-inside:avoid}
+.zchips{display:flex;flex-wrap:wrap;gap:6px;padding:0!important;list-style:none;margin:6px 0}.zchips li{background:#e9f2f3;border:1px solid #cfe3e5;border-radius:999px;padding:3px 12px;margin:0!important}
 .zsec>h3{margin:0;padding:12px 18px;color:#fff;font-size:19px;display:flex;gap:10px;align-items:center}
 .zsec>h3 i{font-style:normal;background:#ffffff33;border-radius:999px;min-width:28px;height:28px;display:grid;place-items:center;font-size:14px}
 .zbody{padding:14px 18px 16px}.zbody ul{margin:6px 0;padding-left:20px}.zbody li{margin:4px 0}
@@ -418,18 +419,60 @@ async function gen(topic,n,mk,btn,ok=x=>x.q&&x.a){if(!S.ai)throw new Error(NOAI)
 // ---------- Ohne KI: feste Regeln ----------
 const STOP=new Set('aber alle also auch auf aus bei beim bis bzw dabei damit dann dass dem den denen der des die dies diese diesem diesen dieser dieses doch durch eine einem einen einer eines etwa für gegen hat haben hier ihre immer ist jede jedem jeden jeder jedoch kann können kein keine mehr mit nach nicht noch nur oder ohne sehr sein seine sich sie sind sodass sowie über unter vom von vor wird werden wie wenn zum zur zwischen ganz meist viel viele dabei sowohl beide beiden folie seite notizen'.split(' '));
 const WRE=/[\p{L}][\p{L}\-]{3,}/gu;
-const sents=t=>t.replace(/\[(Seite|Folie) \d+\]/g,'\n').split(/(?<=[.!?])\s+(?=[A-ZÄÖÜ])|\n+/).map(x=>x.trim().replace(/^[•\-–*▪●◦·]\s*/,'')).filter(x=>x.length>=25&&x.length<=350);
 function tf(t){const f={};for(const w of t.toLowerCase().match(WRE)||[])if(!STOP.has(w))f[w]=(f[w]||0)+1;return f}
 const reEsc=x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+// ---- Folien sauber lesen: Zeilen zusammenfügen, Müll-Folien und Doppeltes weglassen ----
+const BUL=/^[•\-–*▪●◦·o]\s+|^[•▪●◦·]/;
+const ENDW=/\b(der|die|das|den|dem|des|ein|eine|einer|eines|einem|und|oder|in|im|mit|von|zu|zur|zum|bei|aus|für|auf|an|am|als|deren|dessen|wie|bzw\.|sowie|zwischen|über|unter|nach|vor|durch|ohne|um|bis|pro|je|sich|sind|ist|wird|werden|kann|können|eines|einen|keine|kein|nicht|sehr|so|wie|dass|weil|wenn|da|zwar|aber|auch|noch|mehr|weniger)$/i;
+function reflow(ls){const out=[],bul=[];
+ for(let l of ls){l=l.trim();if(!l)continue;const i=out.length-1,p=i>=0?out[i]:null,isB=BUL.test(l);
+  if(p!==null&&!isB){const lastLow=/(^|\s)[a-zäöüß][^\s]*$/.test(p);
+   if(/[A-Za-zäöüß]-$/.test(p)&&/^[a-zäöüß]/.test(l)){out[i]=p.slice(0,-1)+l;continue}
+   if(/[,(]$/.test(p)||/:$/.test(p)&&/^[a-zäöüß]/.test(l)||!/[.!?;]$/.test(p)&&!/:$/.test(p)&&(/^[a-zäöüß(]/.test(l)||ENDW.test(p)||lastLow&&(bul[i]||p.length>=30))){out[i]=p+' '+l;continue}}
+  out.push(l);bul.push(isB)}
+ return out}
+const isRef=l=>/\(\d{4}\)|\b(19|20)\d\d\b.*\b(Verlag|Springer|Thieme|Elsevier|Press|Publications?)\b|\bet al\.|^vgl\.|^n\. [A-Z]|^Quelle\b|^https?:/i.test(l)&&l.length<160;
+function slides(t){const raw=t.split(/\[(?:Folie|Seite) \d+\]\n?/).filter(b=>b.trim());const blocks=raw.length?raw:[t];const out=[],seen=new Set();
+ for(const b of blocks){const ls0=b.split('\n').map(x=>x.trim()).filter(x=>x&&!/^Notizen:?$/.test(x)&&!/^\d{1,3}$/.test(x));if(!ls0.length)continue;
+  const refs=ls0.filter(isRef).length,dates=ls0.filter(l=>/^\d{1,2}\.\d{1,2}\.(\d{2,4})?\s/.test(l)).length;
+  if(refs>=2&&refs>=ls0.length*.4||/^Literatur/i.test(ls0[0])||/^Literatur$/i.test(ls0[ls0.length-1])&&refs>=1||dates>=3)continue;
+  if(ls0.length<=7&&ls0.some(l=>/Universit|Klinik|Abt\.|Hochschule|Institut|Dozent|Referent|Vorlesung|Seminar|Schule für/.test(l))&&!ls0.some(l=>/:|•/.test(l)))continue;
+  let title=ls0[0].replace(BUL,'').trim(),body=ls0.slice(1);if(title.length>80||/[.!?]$/.test(title)){title='';body=ls0}
+  const lines=reflow(body).filter(l=>!isRef(l)&&l.toLowerCase()!==title.toLowerCase()).map(l=>l.replace(/\s{2,}/g,' '));
+  const key=(title+'|'+lines.join('|')).toLowerCase();if(seen.has(key))continue;seen.add(key);
+  const prev=title&&out.slice(-4).find(o=>o.title.toLowerCase()===title.toLowerCase());
+  if(prev){for(const l of lines)if(!prev.lines.includes(l)&&l.toLowerCase()!==title.toLowerCase())prev.lines.push(l);continue}
+  if(!title&&lines.length<2)continue;
+  out.push({title,lines})}
+ return out.filter(s=>s.lines.length||/[:=]/.test(s.title))}
+const cleanText=t=>slides(t).map((s,i)=>'[Folie '+(i+1)+']\n'+[s.title,...s.lines].filter(Boolean).join('\n')).join('\n\n');
+const strip=l=>l.replace(BUL,'').replace(/^[-–]\s*/,'').trim();
+const sents=t=>slides(t).flatMap(s=>s.lines.map(strip)).flatMap(l=>l.split(/(?<=[.!?])\s+(?=[A-ZÄÖÜ])/)).map(x=>x.trim()).filter(x=>x.length>=25&&x.length<=350);
+const BADDEF=/^(jedoch|auch|nicht|dabei|daher|also|sehr|so|zu|oft|meist|nur|noch|bereits|dann|hier|damit|eher|im|in|bei|mit|von|abhängig|möglich|wichtig|gut|gering|groß|hoch|höher|niedrig|klein)\b/i;
+function defOf(l){l=strip(l);let m=l.match(/^([^:=]{3,60}?)\s*(?::|=)\s*(.{3,300})$/);
+ if(m){const x=m[1].trim(),y=m[2].trim();if(/^\d|^(vgl|z\.B|bzw|Bsp|Beispiel|Hinweis|Achtung|Tipp|Quelle|Notizen|Seite|Folie|Fasertyp)\b/i.test(x)||/^[a-zäöüß]/.test(x)&&x.split(' ').length<2||/[;]/.test(x))return null;
+  if(/:/.test(y))return null;const w=x.split(' ');
+  if((w.length<=3||w.length<=5&&!w.slice(1).some(v=>/^[a-zäöüß]/.test(v)))&&y.length>=6)return{term:x,expl:y};if(x.length>15&&y.length<=60)return{q:x.replace(/[,(]$/,''),a:y}}
+ m=l.match(/^((?:Der|Die|Das|Unter (?:der|dem|einer|einem)?\s*)?[A-ZÄÖÜ][^\s,]{2,40}(?:\s[^\s,]{2,25}){0,2}?)\s+(ist|sind|bezeichnet|nennt man|bedeutet|beschreibt|versteht man)\s+(.{12,})$/);
+ if(m&&!BADDEF.test(m[3])&&!/^(Es|Das|Dies|Er|Sie|Man|Hier|Dabei|Diese[rsm]?|Dadurch|Außerdem|Wichtig)$/i.test(m[1]))return{q:`Was ${/^sind$/i.test(m[2])?'sind':'ist'} ${m[1].replace(/^(Der|Die|Das)\s/,x=>x.toLowerCase())}?`,a:l};
+ return null}
 function ruleCards(text,n){const out=[],seen=new Set(),add=(q,a,k)=>{q=q.trim();a=a.trim();const key=q.toLowerCase();if(q.length<3||a.length<3||seen.has(key))return;seen.add(key);out.push({q,a,k})};
- for(const s2 of sents(text)){const m=s2.match(/^(.{3,60}?)\s+(ist|sind|bezeichnet|nennt man|bedeutet|beschreibt|versteht man unter)\s+(.{12,})$/i);if(m&&!/^(es|das|dies|er|sie|man|hier|dabei|diese[rsm]?|dadurch|außerdem|wichtig)$/i.test(m[1].trim()))add(`Was ${/^sind$/i.test(m[2])?'sind':'ist'} ${m[1].replace(/^(Der|Die|Das|Ein|Eine)\s/,x=>x.toLowerCase())}?`,s2,0)}
- for(const l of text.split('\n')){const m=l.trim().replace(/^[•\-–*▪●◦·]\s*/,'').match(/^([^:=]{2,45}?)\s*(?::|=| – | - )\s*(.{8,300})$/);if(m&&!/^(Notizen|Seite|Folie|Quelle|https?)/i.test(m[1]))add(m[1]+'?',m[2],1)}
- for(const b of text.split(/\[Folie \d+\]\n?/).slice(1)){const ls=b.split('\n').map(x=>x.trim()).filter(x=>x&&!/^Notizen:/.test(x));if(ls.length<2||ls.length>10||ls[0].length>80||/^\d+$/.test(ls[0]))continue;add(ls[0]+': Was gehört dazu?',ls.slice(1).map(x=>'• '+x.replace(/^[•\-–*▪●◦·]\s*/,'')).join('\n'),2)}
- const f=tf(text),top=Object.entries(f).filter(([w,c])=>c>=2&&w.length>=6).sort((a,b)=>b[1]-a[1]).slice(0,80).map(x=>x[0]);
- for(const s2 of sents(text)){if(out.length>=n*2)break;for(const w of top){const re=new RegExp('(?<![\\p{L}])'+reEsc(w)+'(?![\\p{L}])','iu'),m=s2.match(re);if(m&&/^\p{Lu}/u.test(m[0])&&m.index>0){add('Lückentext: '+s2.replace(re,'_____'),m[0],3);break}}}
+ const ss=slides(text);
+ for(const s of ss)for(const l of [s.title,...s.lines]){const d=l&&defOf(l);if(!d)continue;if(d.term)add(`Was bedeutet „${d.term}“?`,d.expl,0);else add(d.q.endsWith('?')?d.q:d.q+'?',d.a,1)}
+ for(const s of ss){const it=s.lines.map(strip).filter(Boolean);if(!s.title||it.length<2||it.length>8||it.some(x=>x.length>140)||s.title.length>70||/;/.test(s.title))continue;
+  if(!/^[A-ZÄÖÜ]/.test(s.title)||/^(Gliederung|Inhalt|Inhaltsverzeichnis|Agenda|Übersicht|Lernziele|Literatur|Quellen)\b/i.test(s.title))continue;
+  const hadB=s.lines.filter(l=>BUL.test(l)).length>=2;if(!hadB&&it.length<3||it.filter(x=>/^[\d\s%,.]+$/.test(x)).length||it.filter(x=>/^[A-ZÄÖÜ]/.test(x)||x.split(' ').length>=3).length<it.length*.6)continue;
+  add(`${s.title.replace(/:$/,'')}: Was gehört dazu?`,it.map(x=>'• '+x).join('\n'),2)}
+ const f=tf(ss.map(s=>s.lines.join('\n')).join('\n')),top=Object.entries(f).filter(([w,c])=>c>=2&&w.length>=6).sort((a,b)=>b[1]-a[1]).slice(0,80).map(x=>x[0]);
+ const topL=[...top].sort((a,b)=>b.length-a.length);for(const s2 of sents(text)){if(out.length>=n*2)break;if(s2.length<40||!(/[.!]$/.test(s2)||/\b(ist|sind|wird|werden|hat|haben|kann|können|liegt|besitzen|besteht|bestehen|erfolgt|führt|beträgt|berechnet|beschreibt|ermöglichen|bedingt|erreicht|erreichen|entsteht|steigen|steigt)\b/.test(s2)))continue;for(const w of topL){const re=new RegExp('(?<![\\p{L}-])'+reEsc(w)+'(?![\\p{L}-])','iu'),m=s2.match(re);if(m&&/^\p{Lu}/u.test(m[0])&&m.index>0){add('Lückentext: '+s2.replace(re,'_____'),m[0],3);break}}}
  return out.sort((a,b)=>a.k-b.k).slice(0,n)}
+function ruleNote(name,t){const out=['# '+name];
+ for(const s of slides(t)){if(!s.lines.length&&!/[:=]/.test(s.title))continue;out.push('## '+(s.title||'Abschnitt'));const td=s.title&&defOf(s.title);if(td&&td.term)out.push('DEF: '+td.term+' = '+td.expl);
+  for(const l of s.lines.slice(0,16)){const c=strip(l);if(!c)continue;const d=defOf(c);
+   out.push(/^(bsp|beispiel|z\.\s?b\.)\b/i.test(c)?'BSP: '+c.replace(/^(bsp|beispiel|z\.\s?b\.)\.?:?\s*/i,''):/^(merke|wichtig|achtung)\b/i.test(c)?'MERKE: '+c.replace(/^(merke|wichtig|achtung)\s*:?\s*/i,''):d&&d.term?'DEF: '+d.term+' = '+d.expl:(/^-\s/.test(l.trim())?'  - ':'- ')+c)}}
+ return out.join('\n')}
 async function selText(){let t='';for(const id of S.sel){const m=S.mats.find(x=>x.id===id);if(m)t+='\n\n'+await matText(m)}return t}
-function ruleSummary(name,text,k=12){const ss=sents(text),f=tf(text);const titles=[...text.matchAll(/\[Folie \d+\]\n([^\n]{3,80})/g)].map(m=>m[1].trim()).filter((v,i,a)=>a.indexOf(v)===i&&v.length<=60&&!/[.!?]$/.test(v));
+function ruleSummary(name,text,k=12){const ss=sents(text),f=tf(text);const titles=slides(text).map(x=>x.title).filter((v,i,a)=>v&&a.indexOf(v)===i&&v.length<=60&&!/[.!?]$/.test(v));
  const sc=ss.map((x,i)=>{const ws=(x.toLowerCase().match(WRE)||[]).filter(w=>!STOP.has(w));return{i,x,v:ws.reduce((a,w)=>a+Math.log(1+(f[w]||0)),0)/Math.sqrt(ws.length+1)}});
  const pick=sc.sort((a,b)=>b.v-a.v).slice(0,k).sort((a,b)=>a.i-b.i);
  return 'Lernzettel: '+name+(titles.length?'\n\nThemen: '+titles.slice(0,15).join(' · '):'')+'\n\nWichtigste Sätze:\n'+pick.map(x=>'• '+x.x).join('\n')}
@@ -619,12 +662,9 @@ function renderNote(text,src){const secs=[];let cur=null,title='';
   else if(m=l.match(/^DEF\s*:\s*(.+?)\s*(?:=|:|–| - )\s*(.+)/i))cur.it.push(`<div class="zdef"><b>${inl(m[1].replace(/\*\*/g,''))}</b><span>${inl(m[2])}${chk}</span></div>`);
   else if(m=l.match(/^[-•*→>]\s*(.+)/))cur.it.push(`<li>${inl(m[1])}${chk}</li>`);
   else cur.it.push(`<p style="margin:6px 0">${inl(l)}${chk}</p>`)}
- return{title,html:secs.filter(x=>x.it.length).map((x,i)=>`<section class="zsec"><h3 style="background:${ZCOL[i%ZCOL.length]}"><i>${i+1}</i>${esc(x.h)}</h3><div class="zbody">${x.it.join('').replace(/(<li>[\s\S]*?<\/li>)+/g,g=>'<ul>'+g+'</ul>')}</div></section>`).join('')}}
+ return{title,html:secs.filter(x=>x.it.length).map((x,i)=>`<section class="zsec"><h3 style="background:${ZCOL[i%ZCOL.length]}"><i>${i+1}</i>${esc(x.h)}</h3><div class="zbody">${x.it.join('').replace(/(<li>[\s\S]*?<\/li>)+/g,g=>{const n=(g.match(/<li>/g)||[]).length,long=g.split('</li>').some(x=>x.replace(/<[^>]+>/g,'').length>32||/zchk/.test(x));return(n>=6&&!long?'<ul class="zchips">':'<ul>')+g+'</ul>'})}</div></section>`).join('')}}
 const ZPROMPT=(ctx,part)=>`${ROLE}\nErstelle aus dem Unterrichtsmaterial unten einen übersichtlichen Lernzettel${part}. Benutze NUR diese Zeilenarten:\n## Überschrift eines Themenabschnitts\n- kurzer Stichpunkt, wichtige **Fachbegriffe** fett\nDEF: Begriff = kurze Erklärung in einem Satz\nBSP: kurzes Beispiel (nur wenn im Material eines steht)\nMERKE: der wichtigste Satz des Abschnitts\nRegeln: Übernimm die Aussagen möglichst wörtlich aus dem Material und kürze sie nur. Erfinde KEINE eigenen Definitionen oder Erklärungen: DEF nur, wenn das Material den Begriff erklärt. Lass nichts weg, was prüfungsrelevant ist. Fachbegriffe exakt aus dem Material übernehmen. Schreib DEF:, BSP: und MERKE: immer am Zeilenanfang, ohne Spiegelstrich und ohne Fettdruck. Keine Einleitung, kein Schlusssatz.\n\nMATERIAL:\n${ctx}`;
-function ruleNote(name,t){const out=['# '+name];const blocks=t.split(/\[(?:Folie|Seite) \d+\]\n?/).filter(b=>b.trim());
- for(const b of blocks.length>1?blocks:[t]){const ls=b.split('\n').map(x=>x.trim()).filter(x=>x&&!/^Notizen:/.test(x));if(!ls.length)continue;out.push('## '+(ls[0].length<=80?ls[0]:'Abschnitt'));for(const l of ls.slice(1,14)){const c=l.replace(/^[•\-–*▪●◦·]\s*/,'');const m=c.match(/^([^:=]{2,45}?)\s*(?::|=| – )\s*(.{6,})$/);out.push(/^(bsp|beispiel)\b/i.test(c)?'BSP: '+c.replace(/^(bsp|beispiel)\.?:?\s*/i,''):m?'DEF: '+m[1]+' = '+m[2]:'- '+c)}}
- return out.join('\n')}
-async function makeNote(m,btn){const src=await matText(m);let text;
+async function makeNote(m,btn){const raw=await matText(m),src=/\[(Folie|Seite) \d+\]/.test(raw)?cleanText(raw)||raw:raw;let text;
  if(!S.ai)text=ruleNote(m.name,src);
  else{const size=S.ai.ctx>=20000?50000:2000,MAXP=S.ai.ctx>=20000?12:24,parts=[];for(let i=0;i<src.length;i+=size)parts.push(src.slice(i,i+size));const np=Math.min(parts.length,MAXP);
   // Zwischenstand speichern: bricht die KI ab, geht es beim nächsten Tippen ab dem letzten fertigen Teil weiter
