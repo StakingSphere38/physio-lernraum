@@ -213,14 +213,17 @@ async function matText(m){if(S.text[m.id])return S.text[m.id];let t='';for(let n
 
 // ---------- Text aus Dateien ----------
 const libs={};
-const lib=src=>libs[src]??=new Promise((r,j)=>{const s=document.createElement('script');s.src=src;s.onload=r;s.onerror=()=>j(new Error('Hilfsbibliothek konnte nicht geladen werden'));document.head.appendChild(s)});
+const lib=src=>libs[src]??=new Promise((r,j)=>{const s=document.createElement('script');s.src=src;s.onload=r;s.onerror=()=>{delete libs[src];s.remove();j(new Error('Ein Programmteil konnte nicht geladen werden. Bitte Internetverbindung prüfen und nochmal versuchen (beim ersten Mal braucht die App Internet, danach geht vieles auch offline).'))};document.head.appendChild(s)});
 const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',PDFW='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',JSZIP='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
 const paras=(xml,p,t)=>{const d=new DOMParser().parseFromString(xml,'application/xml');return[...d.getElementsByTagName(p)].map(e=>[...e.getElementsByTagName(t)].map(x=>x.textContent).join('')).filter(s=>s.trim()).join('\n')};
 const num=s=>+(s.match(/(\d+)\.xml/)||[0,0])[1];
 const TESS='https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';let tw=null;
+const withTimeout=(p,ms,msg)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error(msg)),ms))]);
 async function tessOcr(blob,label){await lib(TESS);
- if(!tw){status('Texterkennung wird vorbereitet (einmalig ca. 15 MB) …');tw=await Tesseract.createWorker('deu',1,{logger:m=>{if(m.status==='recognizing text')status('Lese Text'+(label?' aus '+label:'')+' … '+Math.round((m.progress||0)*100)+' %')}})}
- const r=await tw.recognize(blob);status('');return(r.data.text||'').replace(/\n{3,}/g,'\n\n').trim()}
+ try{if(!tw){status('Texterkennung wird vorbereitet (einmalig ca. 15 MB) …');let fail=null;
+   tw=await withTimeout(Tesseract.createWorker('deu',1,{errorHandler:e=>{fail=e},logger:m=>{if(m.status==='recognizing text')status('Lese Text'+(label?' aus '+label:'')+' … '+Math.round((m.progress||0)*100)+' %')}}),120000,'Die Texterkennung konnte nicht geladen werden. Bitte Internetverbindung prüfen und nochmal versuchen.');if(fail)throw fail}
+  const r=await withTimeout(tw.recognize(blob),180000,'Die Texterkennung hat zu lange gebraucht. Bitte ein kleineres oder schärferes Foto versuchen.');status('');return(r.data.text||'').replace(/\n{3,}/g,'\n\n').trim()}
+ catch(e){try{tw&&tw.terminate()}catch(_){}tw=null;status('');throw new Error(/Network|fetch|laden/i.test(String(e&&e.message||e))?'Die Texterkennung konnte nicht geladen werden. Bitte Internetverbindung prüfen und nochmal versuchen.':String(e&&e.message||e))}}
 // Handschrift-KI auf dem Gerät (LFM3-VL-2B über Transformers.js, WebGPU)
 const TJS='https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js',VLM_ID='onnx-community/LFM3-VL-2B-ONNX';
 let vlm=null,vlmP=null;
@@ -289,7 +292,7 @@ async function extract(f,prog){const n=f.name.toLowerCase();
 async function addMat(name,fach,text,kind){const id=uid(),parts=Math.max(1,Math.ceil(text.length/CHUNK));
  for(let n=0;n<parts;n++)await S.store.set('chunks',id+'_'+n,{mat:id,n,text:text.slice(n*CHUNK,(n+1)*CHUNK)});
  const m={id,name,fach:fach||'Allgemein',chars:text.length,parts,kind,created:Date.now()};await S.store.set('mats',id,m);S.text[id]=text;S.mats.unshift(m);S.sel.add(id);saveSel()}
-async function upload(files){if(!files.length)return;const fach=$('#fachIn').value.trim();$('#upProg').hidden=false;const errs=[];
+async function upload(files){files=[...(files||[])];if(!files.length)return;const fach=$('#fachIn').value.trim();$('#upProg').hidden=false;const errs=[];
  for(const[i,f]of[...files].entries()){$('#upTxt').textContent=`Lese ${f.name} (${i+1} von ${files.length}) …`;$('#upBar').style.width='0';
   try{const t=(await extract(f,p=>$('#upBar').style.width=(p*100)+'%')).trim();if(t.length<20)throw new Error(f.name+': kein Text gefunden.');$('#upBar').style.width='100%';await addMat(f.name.replace(/\.[^.]+$/,''),fach,t,f.name.split('.').pop().toLowerCase());renderMats()}
   catch(e){errs.push(e.message)}}
@@ -379,7 +382,7 @@ $('#bkFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!
  $('#bkInfo').textContent='Sicherung geladen: '+(o.mats||[]).length+' Unterlagen, '+(o.decks||[]).length+' Stapel.';S.text={};load()}catch(err){$('#bkInfo').textContent='Das ist keine gültige Sicherungsdatei.'}};
 let instEv=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();instEv=e;$('#instBtn').hidden=false});
 $('#instBtn').onclick=async()=>{if(instEv){instEv.prompt();instEv=null;$('#instBtn').hidden=true}};
-if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 // ---------- KI-Helfer ----------
 const NOAI='Die KI ist noch nicht eingerichtet. Tippe unten auf „Mehr“ und lade die App-eigene KI herunter, oder nutze die Funktionen ohne KI.';
@@ -432,13 +435,13 @@ function reflow(ls){const out=[],bul=[];
   out.push(l);bul.push(isB)}
  return out}
 const isRef=l=>/\(\d{4}\)|\b(19|20)\d\d\b.*\b(Verlag|Springer|Thieme|Elsevier|Press|Publications?)\b|\bet al\.|^vgl\.|^n\. [A-Z]|^Quelle\b|^https?:/i.test(l)&&l.length<160;
-function slides(t){const raw=t.split(/\[(?:Folie|Seite) \d+\]\n?/).filter(b=>b.trim());const blocks=raw.length?raw:[t];const out=[],seen=new Set();
+function slides(t){const pdf=/\[Seite \d+\]/.test(t)&&!/\[Folie \d+\]/.test(t);const raw=t.split(/\[(?:Folie|Seite) \d+\]\n?/).filter(b=>b.trim());const blocks=raw.length?raw:[t];const out=[],seen=new Set();
  for(const b of blocks){const ls0=b.split('\n').map(x=>x.trim()).filter(x=>x&&!/^Notizen:?$/.test(x)&&!/^\d{1,3}$/.test(x));if(!ls0.length)continue;
   const refs=ls0.filter(isRef).length,dates=ls0.filter(l=>/^\d{1,2}\.\d{1,2}\.(\d{2,4})?\s/.test(l)).length;
   if(refs>=2&&refs>=ls0.length*.4||/^Literatur/i.test(ls0[0])||/^Literatur$/i.test(ls0[ls0.length-1])&&refs>=1||dates>=3)continue;
   if(ls0.length<=7&&ls0.some(l=>/Universit|Klinik|Abt\.|Hochschule|Institut|Dozent|Referent|Vorlesung|Seminar|Schule für/.test(l))&&!ls0.some(l=>/:|•/.test(l)))continue;
   let title=ls0[0].replace(BUL,'').trim(),body=ls0.slice(1);if(title.length>80||/[.!?]$/.test(title)){title='';body=ls0}
-  const lines=reflow(body).filter(l=>!isRef(l)&&l.toLowerCase()!==title.toLowerCase()).map(l=>l.replace(/\s{2,}/g,' '));
+  const lines=(pdf?reflow(body):body.map(l=>l.replace(/^Notizen:\s*/,''))).filter(l=>!isRef(l)&&l.toLowerCase()!==title.toLowerCase()).map(l=>l.replace(/\s{2,}/g,' '));
   const key=(title+'|'+lines.join('|')).toLowerCase();if(seen.has(key))continue;seen.add(key);
   const prev=title&&out.slice(-4).find(o=>o.title.toLowerCase()===title.toLowerCase());
   if(prev){for(const l of lines)if(!prev.lines.includes(l)&&l.toLowerCase()!==title.toLowerCase())prev.lines.push(l);continue}
@@ -447,18 +450,20 @@ function slides(t){const raw=t.split(/\[(?:Folie|Seite) \d+\]\n?/).filter(b=>b.t
  return out.filter(s=>s.lines.length||/[:=]/.test(s.title))}
 const cleanText=t=>slides(t).map((s,i)=>'[Folie '+(i+1)+']\n'+[s.title,...s.lines].filter(Boolean).join('\n')).join('\n\n');
 const strip=l=>l.replace(BUL,'').replace(/^[-–]\s*/,'').trim();
-const sents=t=>slides(t).flatMap(s=>s.lines.map(strip)).flatMap(l=>l.split(/(?<=[.!?])\s+(?=[A-ZÄÖÜ])/)).map(x=>x.trim()).filter(x=>x.length>=25&&x.length<=350);
+const sents=t=>slides(t).flatMap(s=>s.lines.map(l=>strip(l).replace(/^(Merke|Wichtig|Achtung|Notizen|Hinweis)\s*:\s*/i,''))).flatMap(l=>l.split(/(?<=[.!?])\s+(?=[A-ZÄÖÜ])/)).map(x=>x.trim()).filter(x=>x.length>=25&&x.length<=350);
+const GENERIC=/^(Definition|Funktion|Funktionen|Folge|Folgen|Ziel|Ziele|Maßnahmen?|Bewegungen?|Ursprung|Ansatz|Innervation|Aufgabe|Aufgaben|Ursache|Ursachen|Symptome?|Therapie|Behandlung|Diagnose|Prognose|Merkmale?|Vorteile?|Nachteile?|Kennzeichen|Lage|Verlauf|Typisch|Wirkung|Indikation|Kontraindikation(en)?|Formen|Arten|Einteilung|Ablauf|Durchführung|Bedeutung|Beschreibung)$/i;
 const BADDEF=/^(jedoch|auch|nicht|dabei|daher|also|sehr|so|zu|oft|meist|nur|noch|bereits|dann|hier|damit|eher|im|in|bei|mit|von|abhängig|möglich|wichtig|gut|gering|groß|hoch|höher|niedrig|klein)\b/i;
 function defOf(l){l=strip(l);let m=l.match(/^([^:=]{3,60}?)\s*(?::|=)\s*(.{3,300})$/);
  if(m){const x=m[1].trim(),y=m[2].trim();if(/^\d|^(vgl|z\.B|bzw|Bsp|Beispiel|Hinweis|Achtung|Tipp|Quelle|Notizen|Seite|Folie|Fasertyp)\b/i.test(x)||/^[a-zäöüß]/.test(x)&&x.split(' ').length<2||/[;]/.test(x))return null;
   if(/:/.test(y))return null;const w=x.split(' ');
+  if(GENERIC.test(x))return y.length>=6?{gen:x,expl:y}:null;
   if((w.length<=3||w.length<=5&&!w.slice(1).some(v=>/^[a-zäöüß]/.test(v)))&&y.length>=6)return{term:x,expl:y};if(x.length>15&&y.length<=60)return{q:x.replace(/[,(]$/,''),a:y}}
  m=l.match(/^((?:Der|Die|Das|Unter (?:der|dem|einer|einem)?\s*)?[A-ZÄÖÜ][^\s,]{2,40}(?:\s[^\s,]{2,25}){0,2}?)\s+(ist|sind|bezeichnet|nennt man|bedeutet|beschreibt|versteht man)\s+(.{12,})$/);
  if(m&&!BADDEF.test(m[3])&&!/^(Es|Das|Dies|Er|Sie|Man|Hier|Dabei|Diese[rsm]?|Dadurch|Außerdem|Wichtig)$/i.test(m[1]))return{q:`Was ${/^sind$/i.test(m[2])?'sind':'ist'} ${m[1].replace(/^(Der|Die|Das)\s/,x=>x.toLowerCase())}?`,a:l};
  return null}
 function ruleCards(text,n){const out=[],seen=new Set(),add=(q,a,k)=>{q=q.trim();a=a.trim();const key=q.toLowerCase();if(q.length<3||a.length<3||seen.has(key))return;seen.add(key);out.push({q,a,k})};
  const ss=slides(text);
- for(const s of ss)for(const l of [s.title,...s.lines]){const d=l&&defOf(l);if(!d)continue;if(d.term)add(`Was bedeutet „${d.term}“?`,d.expl,0);else add(d.q.endsWith('?')?d.q:d.q+'?',d.a,1)}
+ for(const s of ss)for(const l of [s.title,...s.lines]){if(!l)continue;const qa=strip(l).match(/^(.{6,200}?)\s*(?:;|\t)\s*(.{1,300})$/);if(qa&&!/;/.test(qa[2])&&(/\?$/.test(qa[1])||/^(Was|Wie|Welche[rsmn]?|Wo|Wann|Warum|Wozu|Wodurch|Nenne|Erkläre|Beschreibe|Definiere)\b/.test(qa[1]))){add(qa[1].endsWith('?')?qa[1]:qa[1]+'?',qa[2],1);continue}const d=defOf(l);if(!d)continue;if(d.gen){if(s.title&&l!==s.title)add(`${s.title.replace(/:$/,'')}: ${d.gen}?`,d.expl,0)}else if(d.term)add(`Was bedeutet „${d.term}“?`,d.expl,0);else add(d.q.endsWith('?')?d.q:d.q+'?',d.a,1)}
  for(const s of ss){const it=s.lines.map(strip).filter(Boolean);if(!s.title||it.length<2||it.length>8||it.some(x=>x.length>140)||s.title.length>70||/;/.test(s.title))continue;
   if(!/^[A-ZÄÖÜ]/.test(s.title)||/^(Gliederung|Inhalt|Inhaltsverzeichnis|Agenda|Übersicht|Lernziele|Literatur|Quellen)\b/i.test(s.title))continue;
   const hadB=s.lines.filter(l=>BUL.test(l)).length>=2;if(!hadB&&it.length<3||it.filter(x=>/^[\d\s%,.]+$/.test(x)).length||it.filter(x=>/^[A-ZÄÖÜ]/.test(x)||x.split(' ').length>=3).length<it.length*.6)continue;
@@ -469,7 +474,7 @@ function ruleCards(text,n){const out=[],seen=new Set(),add=(q,a,k)=>{q=q.trim();
 function ruleNote(name,t){const out=['# '+name];
  for(const s of slides(t)){if(!s.lines.length&&!/[:=]/.test(s.title))continue;out.push('## '+(s.title||'Abschnitt'));const td=s.title&&defOf(s.title);if(td&&td.term)out.push('DEF: '+td.term+' = '+td.expl);
   for(const l of s.lines.slice(0,16)){const c=strip(l);if(!c)continue;const d=defOf(c);
-   out.push(/^(bsp|beispiel|z\.\s?b\.)\b/i.test(c)?'BSP: '+c.replace(/^(bsp|beispiel|z\.\s?b\.)\.?:?\s*/i,''):/^(merke|wichtig|achtung)\b/i.test(c)?'MERKE: '+c.replace(/^(merke|wichtig|achtung)\s*:?\s*/i,''):d&&d.term?'DEF: '+d.term+' = '+d.expl:(/^-\s/.test(l.trim())?'  - ':'- ')+c)}}
+   out.push(/^(bsp|beispiel|z\.\s?b\.)\b/i.test(c)?'BSP: '+c.replace(/^(bsp|beispiel|z\.\s?b\.)\.?:?\s*/i,''):/^(merke|wichtig|achtung)\b/i.test(c)?'MERKE: '+c.replace(/^(merke|wichtig|achtung)\s*:?\s*/i,''):d&&(d.term||d.gen)?'DEF: '+(d.term||d.gen)+' = '+d.expl:(/^-\s/.test(l.trim())?'  - ':'- ')+c)}}
  return out.join('\n')}
 async function selText(){let t='';for(const id of S.sel){const m=S.mats.find(x=>x.id===id);if(m)t+='\n\n'+await matText(m)}return t}
 function ruleSummary(name,text,k=12){const ss=sents(text),f=tf(text);const titles=slides(text).map(x=>x.title).filter((v,i,a)=>v&&a.indexOf(v)===i&&v.length<=60&&!/[.!?]$/.test(v));
@@ -483,7 +488,7 @@ async function lookup(q){const ws=(q.toLowerCase().match(WRE)||[]).filter(w=>!ST
  const top=ps.filter(p=>p.s>0).sort((a,b)=>b.s-a.s).slice(0,3);
  return top.length?'Das steht dazu in deinen Unterlagen:\n\n'+top.map(p=>`„${p.name}“${p.loc?', '+p.loc:''}:\n${p.b}`).join('\n\n———\n\n')+'\n\n(Ohne KI wird nur gesucht, nicht erklärt. Für Erklärungen unter „Mehr“ die App-eigene KI einschalten.)':'Dazu habe ich in den ausgewählten Unterlagen nichts gefunden. Probier andere Stichwörter.'}
 const shuf=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
-function mcFrom(cards,n){const pool=cards.filter(c=>c.a&&c.a.length<400);const kin=c=>c.k??(c.a.length<40?3:0);if(pool.length<4)throw new Error('Für ein Quiz ohne KI braucht es mindestens 4 Karten bzw. mehr Stoff.');
+function mcFrom(cards,n){const pool=cards.filter(c=>c.a&&c.a.length<400);const kin=c=>c.k??(c.a.length<40?3:0);if(pool.length<4)throw new Error('Für ein Quiz ohne KI braucht es mindestens 4 Karten. Wähle einen größeren Stapel oder mehr Stoff.');
  return shuf(pool).slice(0,n).map(c=>{const same=pool.filter(x=>x!==c&&x.a!==c.a&&kin(x)===kin(c)),others=shuf(same.length>=3?same:pool.filter(x=>x!==c&&x.a!==c.a)).slice(0,3).map(x=>x.a),opts=shuf([c.a,...others]);return{q:c.q,options:opts,correct:opts.indexOf(c.a),why:'Richtige Antwort: '+c.a}})}
 
 // ---------- Auswahl des Stoffs ----------
