@@ -807,7 +807,7 @@ function renderNote(text,src){const secs=[];let cur=null,title='';
 const ZPROMPT=(ctx,part)=>`${ROLE}\nErstelle aus dem Unterrichtsmaterial unten einen übersichtlichen Lernzettel${part}. Benutze NUR diese Zeilenarten:\n## Überschrift eines Themenabschnitts\n- kurzer Stichpunkt, wichtige **Fachbegriffe** fett\nDEF: Begriff = kurze Erklärung in einem Satz\nBSP: kurzes Beispiel (nur wenn im Material eines steht)\nMERKE: der wichtigste Satz des Abschnitts\nRegeln: Übernimm die Aussagen möglichst wörtlich aus dem Material und kürze sie nur. Erfinde KEINE eigenen Definitionen oder Erklärungen: DEF nur, wenn das Material den Begriff erklärt. Lass nichts weg, was prüfungsrelevant ist. Fachbegriffe exakt aus dem Material übernehmen. Schreib DEF:, BSP: und MERKE: immer am Zeilenanfang, ohne Spiegelstrich und ohne Fettdruck. Keine Einleitung, kein Schlusssatz.\n\nMATERIAL:\n${ctx}`;
 async function makeNote(m,btn){const raw=await matText(m),src=/\[(Folie|Seite) \d+\]/.test(raw)?cleanText(raw)||raw:raw;let text;
  if(!S.ai)text=sheetify(ruleNote(m.name,src));
- else{const bl=noteBlocks(src,S.ai.ctx>=20000?5000:700).slice(0,80),np=bl.length;
+ else{const bl=noteBlocks(src,S.ai.ctx>=20000?5000:450).slice(0,90),np=bl.length;
   // Zwischenstand speichern: bricht die KI ab, geht es beim nächsten Tippen ab dem letzten fertigen Block weiter
   const did='draft_'+m.id,old=await S.store.get('notes',did).catch(()=>null);const res=old&&old.v===3&&old.chars===src.length?old.res:[];
   const big=S.ai.kind!=='local'||['gross','pc','profi'].includes(lsGet('pl_lm'));
@@ -818,7 +818,7 @@ async function makeNote(m,btn){const raw=await matText(m),src=/\[(Folie|Seite) \
    res.push(r);await S.store.set('notes',did,{id:did,draft:true,v:3,chars:src.length,res});await new Promise(r=>setTimeout(r,S.ai.kind==='local'?800:100))}
   const out=['# '+m.name],seenL=new Set(),seenH=new Set();bl.forEach((b,k)=>{const r=res[k]||{lines:[]};let ls=r.lines||[];
    if(ls.filter(l=>!/^MERKE/.test(l)).length<2){const rn=ruleNote('',b.sl.map((s,i)=>`[Folie ${i+1}]\n`+(s.title?s.title+'\n':'')+s.lines.join('\n')).join('\n\n')).split('\n').filter(l=>l&&!/^#{1,2}\s/.test(l));ls=[...rn.slice(0,6),...ls.filter(l=>/^MERKE/.test(l))]}
-   const aiTxt=ls.join(' ').toLowerCase().replace(/\*\*/g,''),miss=b.sl.length<2?[]:b.sl.filter(x=>x.title&&x.lines.length>=2&&factScore(x.title,aiTxt)<.5&&factScore(x.lines.join(' '),aiTxt)<.35&&!/^(Gliederung|Inhalt|Literatur|Quellen|Lernziele)/i.test(x.title));
+   const aiTxt=ls.join(' ').toLowerCase().replace(/\*\*/g,''),miss=b.sl.length<2?[]:b.sl.filter(x=>x.title&&x.lines.length>=2&&factScore(x.lines.join(' '),aiTxt)<.4&&!/^(Gliederung|Inhalt|Literatur|Quellen|Lernziele)/i.test(x.title));
    const extra=miss.map(x=>({h:x.title,ls:ruleNote('',`[Folie 1]\n${x.title}\n${x.lines.join('\n')}`).split('\n').filter(l=>l&&!/^#{1,2}\s/.test(l)).slice(0,6)}));
    const key=l=>lineBody(l).toLowerCase().replace(/[^a-zäöüß0-9]/g,'').slice(0,60);const dup=ls.filter(l=>seenL.has(key(l))).length;ls=ls.filter(l=>!seenL.has(key(l)));
    const h=(r.titel||b.sl[0].title||'Abschnitt '+(k+1)),hk=h.toLowerCase().replace(/[^a-zäöüß]/g,'');const skip=!ls.length||dup>=2&&ls.length<2||seenH.has(hk)&&ls.length<3;
