@@ -333,7 +333,7 @@ async function pickModel(key){const r=await fetch(GAPI+'models?pageSize=200',{he
  return[...fl,...ok.filter(n=>n==='gemini-flash-latest')]}
 // ---------- App-eigene KI (WebLLM, läuft im Browser über WebGPU) ----------
 const WL='https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm';
-const LM={klein:{id:'Qwen3-0.6B-q4f16_1-MLC',l:'Klein: ca. 0,5 GB, für ältere Handys, einfachste Qualität'},mittel:{id:'Qwen3-1.7B-q4f16_1-MLC',l:'Mittel: ca. 1 GB, für die meisten Handys (empfohlen)'},gross:{id:'Qwen3-4B-q4f16_1-MLC',l:'Groß: ca. 2,3 GB, nur für PCs mit starker Grafikkarte'}};
+const LM={klein:{id:'Qwen3-0.6B-q4f16_1-MLC',l:'Klein: ca. 0,5 GB, für ältere Handys, einfachste Qualität'},mittel:{id:'Qwen3-1.7B-q4f16_1-MLC',l:'Mittel: ca. 1 GB, für die meisten Handys (empfohlen)'},gross:{id:'Qwen3-4B-q4f16_1-MLC',l:'Groß: ca. 2,3 GB, für PCs und Laptops mit Grafikkarte'},pc:{id:'Qwen3.5-4B-q4f16_1-MLC',l:'PC Plus: ca. 3 GB, neueste KI, beste Lernzettel am PC'},profi:{id:'Qwen3-8B-q4f16_1-MLC',l:'Profi: ca. 4,5 GB, nur für Gaming-PCs (mind. 6 GB Grafikspeicher)'}};
 const hasGPU=!!navigator.gpu;
 let eng=null,engId='',engP=null,lmOk=0;
 function lmProg(p){$('#lmProgW').hidden=false;$('#lmBar').style.width=Math.round((p.progress||0)*100)+'%';$('#lmInfo').textContent=(p.progress<1?'Lade KI … '+Math.round((p.progress||0)*100)+' %':'KI bereit.')+(p.text?' ('+String(p.text).slice(0,90)+')':'');if(p.progress<1)status('Die App-eigene KI wird geladen: '+Math.round((p.progress||0)*100)+' %. Beim ersten Mal dauert das ein paar Minuten.');else status('')}
@@ -366,7 +366,7 @@ function mkLM(){const run=async(input,opts={})=>{const e=await engine();
    eng=null;engP=null;engId='';
    if(await gpuDead())throw new Error(RESET);
    if(lmOk>0)throw new Error('Die Grafikkarte dieses Geräts ist gerade überlastet. Bitte schließe andere Tabs oder Programme und tippe nochmal auf den Knopf. Schon fertige Teile bleiben gespeichert.');
-   const cur=lsGet('pl_lm')||'mittel',down={gross:'mittel',mittel:'klein'}[cur];
+   const cur=lsGet('pl_lm')||'mittel',down={profi:'pc',pc:'gross',gross:'mittel',mittel:'klein'}[cur];
    if(!down){lsSet('pl_ai','none');setupAI();throw new Error('Der Grafikspeicher dieses Geräts reicht für die App-eigene KI leider nicht. Ich habe auf „Ohne KI“ umgestellt.')}
    lsSet('pl_lm',down);setupAI();throw new Error('Die KI „'+LM[cur].l.split(':')[0]+'“ war zu groß für den Grafikspeicher dieses Geräts. Ich habe auf „'+LM[down].l.split(':')[0]+'“ umgestellt. Bitte lade die Seite einmal neu (F5, am Handy nach unten ziehen) und tippe dann nochmal auf den Knopf.')}};
  f.limits=async()=>({images:false});f.ctx=4000;f.kind='local';return f}
@@ -374,7 +374,7 @@ function aiMode(){return lsGet('pl_ai')||(hasGPU?'local':'none')}
 // Ist die Seite beim letzten Mal mitten im KI-Start abgestürzt (typisch am Handy bei zu wenig Speicher)?
 // Dann automatisch eine Stufe kleiner wählen.
 addEventListener('pagehide',()=>{if(!engP||eng)lsSet('pl_lm_run','')});
-function crashGuard(){const r=lsGet('pl_lm_run');if(!r)return;lsSet('pl_lm_run','');const cur=lsGet('pl_lm')||'mittel',down={gross:'mittel',mittel:'klein'}[cur];
+function crashGuard(){const r=lsGet('pl_lm_run');if(!r)return;lsSet('pl_lm_run','');const cur=lsGet('pl_lm')||'mittel',down={profi:'pc',pc:'gross',gross:'mittel',mittel:'klein'}[cur];
  if(IS_MOBILE&&down&&LM[cur].id===r){lsSet('pl_lm',down);setTimeout(()=>status('Die KI „'+LM[cur].l.split(':')[0]+'“ war für dieses Gerät zu groß, die Seite ist dabei neu gestartet. Ich habe auf „'+LM[down].l.split(':')[0]+'“ umgestellt.'),800)}}
 function setupAI(){const mode=aiMode(),k=lsGet('pl_key'),m=lsGet('pl_model');
  S.ai=mode==='gemini'&&k&&m?mkGemini(k,m):mode==='local'&&hasGPU&&lsGet('pl_lm_ok')?mkLM():null;
@@ -512,6 +512,7 @@ function noteBlocks(t,size=1100){const bl=[];let cur=null,key='';for(const s of 
 // Prüft jeden KI-Satz gegen den Folientext dieses Abschnitts: Sätze mit fremden Wörtern oder erfundenen Zahlen fliegen raus.
 function verify(t,src){return(t||'').split(/(?<=[.!?])\s+/).filter(x=>{if(!x.trim())return false;const nums=x.match(/\d+(?:[.,]\d+)?/g)||[];if(nums.some(n=>!src.includes(n)&&!src.includes(n.replace('.',','))&&!src.includes(n.replace(',','.'))))return false;const l=src.toLowerCase();if((x.match(/(?<![\wäöüß])[A-ZÄÖÜ][a-zäöüß-]{7,}/g)||[]).some(w=>!l.includes(w.toLowerCase().slice(0,Math.max(6,w.length-4)))))return false;return factScore(x,src)>=.6}).join(' ')}
 const ZBLOCK=ctx=>`${ROLE}\nUnten steht ein Ausschnitt aus Unterrichtsfolien. Schreib dazu für einen Lernzettel genau diese drei Zeilen:\nTITEL: Überschrift (2 bis 6 Wörter)\nERKL: 3 bis 4 ganze, einfache Sätze, die den Inhalt erklären wie eine gute Lehrerin: Was ist das, wie funktioniert es, wie hängen die Punkte zusammen. Nutze die Fakten, Zahlen und Fachbegriffe aus dem Material.\nMERKE: ein konkreter Satz mit dem wichtigsten Fakt zum Auswendiglernen\n\nSo sieht eine gute Antwort aus (anderes Thema):\nTITEL: Menisken des Kniegelenks\nERKL: Die Menisken sind zwei Knorpelscheiben zwischen Oberschenkel und Schienbein. Sie vergrößern die Kontaktfläche und verteilen so den Druck. Der Innenmeniskus ist C-förmig und mit dem Innenband verwachsen. Deshalb ist er weniger beweglich und wird häufiger verletzt.\nMERKE: Der Innenmeniskus ist mit dem Innenband verwachsen und deshalb häufiger verletzt.\n\nVerboten: "Das Material beschreibt", "Diese Informationen sind wichtig", allgemeine Sätze ohne Fakt. Keine erfundenen Wörter, nur Fakten aus dem Material. Keine weiteren Zeilen.\n\nMATERIAL:\n${ctx}`;
+const ZCHECK=(ctx,erkl)=>`${ROLE}\nPrüfe die ERKLÄRUNG Satz für Satz gegen das MATERIAL. Achte besonders auf vertauschte Begriffe (z. B. schnell/langsam, Typ I/Typ II, konzentrisch/exzentrisch, medial/lateral), falsche Zahlen und Wörter, die es nicht gibt. Gib die korrigierte Erklärung aus: 3 bis 4 ganze, einfache Sätze, nur Fakten aus dem Material. Schreib nichts anderes, keine Einleitung.\n\nMATERIAL:\n${ctx}\n\nERKLÄRUNG:\n${erkl}`;
 const FLUFF=/^(Das Material|Der Ausschnitt|Die Folien?|Diese (Informationen|Punkte|Folien|Aspekte))|Fachbegriffe\s*:|(ist|sind) (entscheidend|wichtig|relevant) für (die |den )?(Leistung|Ausbildung|Diagnostik|Physiotherapie|Physiotherapeuten|Therapie|Verständnis)|für Physiotherapeuten (ist das |sind diese )?(wichtig|relevant)/i;
 const unfluff=t=>(t||'').split(/(?<=[.!?])\s+/).filter(x=>x&&!FLUFF.test(x)).join(' ');
 function parseBlock(t){const g=k=>{const m=t.match(new RegExp('^\\s*[-*]?\\s*\\**'+k+'\\**\\s*:\\s*\\**\\s*(.+)$','im'));return m?m[1].replace(/\*\*$/,'').trim():''};
@@ -725,7 +726,9 @@ async function makeNote(m,btn){const raw=await matText(m),src=/\[(Folie|Seite) \
   // Zwischenstand speichern: bricht die KI ab, geht es beim nächsten Tippen ab dem letzten fertigen Block weiter
   const did='draft_'+m.id,old=await S.store.get('notes',did).catch(()=>null);const res=old&&old.v===2&&old.chars===src.length?old.res:[];
   for(let k=res.length;k<np;k++){if(btn)btn.textContent=`KI schreibt … Teil ${k+1} von ${np}`;const ctx=bl[k].sl.map(s=>(s.title?s.title+'\n':'')+s.lines.join('\n')).join('\n\n').slice(0,S.ai.ctx>=20000?7000:2200);
-   let r={titel:'',erkl:'',merke:''};try{r=parseBlock((await ask(ZBLOCK(ctx),{max:S.ai.kind==='local'?420:700})).text);if(S.ai.kind==='local'){r.erkl=verify(r.erkl,ctx);r.merke=verify(r.merke,ctx);if(r.titel&&factScore(r.titel,ctx)<.5)r.titel=''}}catch(e){if(/GPU|Grafik|neu starten/i.test(e.message||''))throw e;console.warn('Block',k,e)}
+   let r={titel:'',erkl:'',merke:''};try{r=parseBlock((await ask(ZBLOCK(ctx),{max:S.ai.kind==='local'?420:700})).text);const big=S.ai.kind!=='local'||['gross','pc','profi'].includes(lsGet('pl_lm'));
+    if(big&&r.erkl){if(btn)btn.textContent=`KI prüft … Teil ${k+1} von ${np}`;try{const c=(await ask(ZCHECK(ctx,r.erkl),{max:400})).text.replace(/^\s*(ERKL\w*|Korrigiert\w*|Erklärung)\s*:\s*/i,'').replace(/\*\*/g,'').trim();if(c.length>=40&&!/^(ok|korrekt|alles richtig)\b/i.test(c))r.erkl=c.split('\n').filter(x=>x.trim()).join(' ').slice(0,900)}catch(e){if(/GPU|Grafik|neu starten/i.test(e.message||''))throw e}}
+    if(S.ai.kind==='local'){r.erkl=verify(r.erkl,ctx);r.merke=verify(r.merke,ctx);if(r.titel&&factScore(r.titel,ctx)<.5)r.titel=''}}catch(e){if(/GPU|Grafik|neu starten/i.test(e.message||''))throw e;console.warn('Block',k,e)}
    res.push(r);await S.store.set('notes',did,{id:did,draft:true,v:2,chars:src.length,res});await new Promise(r=>setTimeout(r,S.ai.kind==='local'?800:100))}
   const out=['# '+m.name],seen=new Set();bl.forEach((b,k)=>{const r=res[k]||{};const t0=b.sl[0].title;out.push('## '+(r.titel||t0||'Abschnitt '+(k+1)));if(r.erkl)out.push('ERKL: '+r.erkl);
    b.sl.forEach((s,i)=>{const td=s.title&&defOf(s.title);const ls=slideLines(s).filter(l=>{const k=l.toLowerCase().replace(/[^a-zäöüß0-9]/g,'');if(k.length<3||seen.has(k))return false;seen.add(k);return true});
