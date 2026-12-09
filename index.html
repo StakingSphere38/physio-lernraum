@@ -280,29 +280,84 @@ const num=s=>+(s.match(/(\d+)\.xml/)||[0,0])[1];
 const H2P='https://cdn.jsdelivr.net/npm/html2pdf.js@0.14.0/dist/html2pdf.bundle.min.js';const TESS='https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';let tw=null;
 const withTimeout=(p,ms,msg)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error(msg)),ms))]);
 // Gedruckte Folien/Plakate als Bild: Wörter mit Position lesen und in Spalten/Kästen ordnen (statt Zeile quer über alle Spalten)
-function layoutText(words){
- const W=words.filter(w=>{const t=(w.t||'').trim(),al=(t.match(/[A-Za-zÄÖÜäöüß0-9]/g)||[]).length;return t&&w.y1-w.y0>4&&al>=1&&(al>=2||w.c>=75)&&(w.c>=70||w.c>=45&&/[A-Za-zÄÖÜäöüß]{3,}/.test(t))&&al>=t.length*.5});if(!W.length)return[];
+function layoutText(words,pos){
+ const W=words.filter(w=>{const t=(w.t||'').trim(),al=(t.match(/[A-Za-zÄÖÜäöüß0-9]/g)||[]).length,lt=(t.match(/[A-Za-zÄÖÜäöüß]/g)||[]).length;return t&&w.y1-w.y0>4&&(al>=t.length*.5&&(lt>=4&&w.c>=40||lt>=2&&w.c>=65||al>=1&&w.c>=85&&/^[\d(]/.test(t))||w.c>=50&&/^(z|B|d|h|u|v|s|o|a|ca|bzw|ggf|evtl|usw|vs|Nr|Std|min|max)\.,?$/.test(t))});if(!W.length)return[];
+ const BU=words.filter(w=>/^[*•+«»·©°e]$/.test((w.t||'').trim())&&w.x1-w.x0<=(w.y1-w.y0)*1.4);
  const hsArr=W.map(w=>w.y1-w.y0).sort((a,b)=>a-b),hs=hsArr[hsArr.length>>1];
  const gaps=(iv,g)=>{iv.sort((a,b)=>a[0]-b[0]);const res=[];let end=iv[0][1];for(const[a,b]of iv.slice(1)){if(a-end>=g)res.push([end,a]);end=Math.max(end,b)}return res};
  const split=(ws,key0,key1,gs)=>{const bounds=gs.map(([a,b])=>(a+b)/2),parts=bounds.map(()=>[]).concat([[]]);for(const w of ws){const c=(w[key0]+w[key1])/2;let i=0;while(i<bounds.length&&c>=bounds[i])i++;parts[i].push(w)}return parts.filter(p=>p.length)};
- const cut=(ws,d)=>{if(ws.length<=1||d>24)return[ws];const hg=gaps(ws.map(w=>[w.y0,w.y1]),hs*1.3),vg=gaps(ws.map(w=>[w.x0,w.x1]),hs*2.2);
-  const sv=Math.max(0,...vg.map(([a,b])=>b-a))/(hs*2.2),sh=Math.max(0,...hg.map(([a,b])=>b-a))/(hs*1.3);
-  let parts=null;if(vg.length&&sv*1.8>=sh)parts=split(ws,'x0','x1',vg);else if(hg.length)parts=split(ws,'y0','y1',hg);
+ const cut=(ws,d)=>{if(ws.length<=1||d>24)return[ws];const hg=gaps(ws.map(w=>[w.y0,w.y1]),hs*1.3),vg=gaps(ws.map(w=>[w.x0,w.x1]),hs*1.3);
+  const sv=Math.max(0,...vg.map(([a,b])=>b-a))/(hs*1.3),sh=Math.max(0,...hg.map(([a,b])=>b-a))/(hs*1.3);
+  let parts=null;if(vg.length&&sv*1.8>=sh){parts=split(ws,'x0','x1',vg);
+   // Begriff | Erklärung-Tabelle: links kurze Begriffe, rechts Erklärungen auf gleicher Höhe → zeilenweise zusammenfügen
+   if(parts.length===2){const Lr=rowsOf(parts[0]),Rr=rowsOf(parts[1]);if(Lr.length>=3&&Rr.length>=Lr.length*1.25&&Lr.every(r=>r.w.length<=4&&r.t.length<=34)&&Rr.reduce((a,r)=>a+r.t.length,0)>Lr.reduce((a,r)=>a+r.t.length,0)*1.3){
+    const out=Lr.map((l,i)=>{const nxt=Lr[i+1]?Lr[i+1].c-hs*.5:1e9,lo=i?l.c-hs*.5:-1e9;const d=Rr.filter(r=>r.c>=lo&&r.c<nxt).map(r=>r.t).join(' ');return d?l.t.replace(/:$/,'')+': '+d:l.t});const all=[...parts[0],...parts[1]];all.kv=out;return[all]}}}
+  else if(hg.length)parts=split(ws,'y0','y1',hg);
   if(!parts||parts.length<2)return[ws];return parts.flatMap(p=>cut(p,d+1))};
- const lines=ws=>{const s=[...ws].sort((a,b)=>(a.y0+a.y1)-(b.y0+b.y1)),L=[];for(const w of s){const c=(w.y0+w.y1)/2,l=L[L.length-1];if(l&&Math.abs(c-l.c)<hs*.6){l.w.push(w)}else L.push({c,w:[w]})}
-  return L.map(l=>l.w.sort((a,b)=>a.x0-b.x0).map(w=>w.t).join(' '))};
- const good=t=>{const toks=t.split(/\s+/).filter(x=>/[A-Za-zÄÖÜäöüß]{3,}/.test(x)&&(x.match(/[A-Za-zÄÖÜäöüß]/g)||[]).length>=x.length*.6);return toks.length>=2||toks.some(x=>x.length>=6)};
+const rowsOf=ws=>{const s=[...ws].sort((a,b)=>(a.y0+a.y1)-(b.y0+b.y1)),L=[];for(const w of s){const c=(w.y0+w.y1)/2,l=L[L.length-1];if(l&&Math.abs(c-l.c)<hs*.6)l.w.push(w);else L.push({c,w:[w]})}L.forEach(l=>{l.w.sort((a,b)=>a.x0-b.x0);l.t=l.w.map(w=>w.t).join(' ')});return L};
+ const lines=ws=>{if(ws.kv)return ws.kv;const s=[...ws].sort((a,b)=>(a.y0+a.y1)-(b.y0+b.y1)),L=[];for(const w of s){const c=(w.y0+w.y1)/2,l=L[L.length-1];if(l&&Math.abs(c-l.c)<hs*.6){l.w.push(w)}else L.push({c,w:[w]})}
+  // Aufzählungspunkt links vor der Zeile? Dann neuer Punkt, sonst Fortsetzung der vorigen Zeile (nur bei Plakaten)
+  return L.map(l=>{l.w.sort((a,b)=>a.x0-b.x0);const f=l.w[0],bu=BU.some(b=>b.x1<=f.x0+2&&b.x1>=f.x0-hs*2.5&&Math.abs((b.y0+b.y1)/2-l.c)<hs*.7);return(bu?'• ':'')+l.w.map(w=>w.t).join(' ')})};
+ const good=t=>{const toks=t.split(/\s+/).filter(x=>/[A-Za-zÄÖÜäöüß]{3,}/.test(x)&&(x.match(/[A-Za-zÄÖÜäöüß]/g)||[]).length>=x.length*.6);return toks.length>=2||toks.some(x=>x.length>=6)||toks.length===1&&/^[A-ZÄÖÜ][a-zäöüß]{3,}:?$/.test(t.trim())};
  const tidy=t=>t.replace(/^[\s+*•«»·.,'‚“"_=—–>|\\/-]+(?=[A-ZÄÖÜa-zäöü0-9(])/,m=>/[+*•»·]/.test(m)?'- ':'').replace(/\s+[|\\]+\s*$/,'').replace(/\s{2,}/g,' ').trim();
- return cut(W,0).map(r=>lines(r).map(tidy).filter(good)).filter(r=>r.length)}
-function layoutSecs(regs){const H=l=>l.length<70&&(/^\d+[.)]\s*[A-ZÄÖÜ]/.test(l)||(l.match(/[A-ZÄÖÜ]/g)||[]).length>=(l.match(/[A-Za-zÄÖÜäöüß]/g)||[]).length*.7&&(l.match(/[A-Za-zÄÖÜäöüß]/g)||[]).length>=6);
- const secs=[];let cur=null;for(const r of regs){if(!cur||H(r[0])&&cur.length>1){cur=[];secs.push(cur)}cur.push(...r)}return secs}
+ const R=cut(W,0).map(r=>({x0:Math.min(...r.map(w=>w.x0)),y0:Math.min(...r.map(w=>w.y0)),x1:Math.max(...r.map(w=>w.x1)),y1:Math.max(...r.map(w=>w.y1)),lines:lines(r).map(l=>/^• /.test(l)?'- '+tidy(l.slice(2)):tidy(l)).filter(good)})).filter(r=>r.lines.length);return pos?R:R.map(r=>r.lines)}
+// Plakat-Kästen erkennen: farbige/graue Rahmenlinien als Wände, Innenflächen per Flutfüllung, Wörter je Kasten
+function boxLabels(img){const{width:w,height:h,data:d}=img,N=w*h,cand=new Uint8Array(N);
+ for(let i=0;i<N;i++){const r=d[i*4],g=d[i*4+1],b=d[i*4+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b),lum=(r*3+g*6+b)/10;cand[i]=(mx-mn>=28&&lum>90)||lum<225&&lum>60?1:0}
+ const L=Math.max(24,Math.round(Math.min(w,h)*.045)),wall=new Uint8Array(N);
+ // nur dünne, lange Linien zählen (Rahmen), keine fetten Schriftzüge oder Flächen
+ const thinH=(y,x)=>{let n=0;for(let k=-5;k<=5;k++){const yy=y+k;if(yy>=0&&yy<h&&cand[yy*w+x])n++}return n<=6},thinV=(y,x)=>{let n=0;for(let k=-5;k<=5;k++){const xx=x+k;if(xx>=0&&xx<w&&cand[y*w+xx])n++}return n<=6};
+ for(let y=0;y<h;y++){let s=-1;for(let x=0;x<=w;x++){const c=x<w&&cand[y*w+x];if(c&&s<0)s=x;if(!c&&s>=0){if(x-s>=L){let t=0;for(let k=s;k<x;k++)if(thinH(y,k))t++;if(t>=(x-s)*.6)for(let k=s;k<x;k++)wall[y*w+k]=1}s=-1}}}
+ for(let x=0;x<w;x++){let s=-1;for(let y=0;y<=h;y++){const c=y<h&&cand[y*w+x];if(c&&s<0)s=y;if(!c&&s>=0){if(y-s>=L){let t=0;for(let k=s;k<y;k++)if(thinV(k,x))t++;if(t>=(y-s)*.6)for(let k=s;k<y;k++)wall[k*w+x]=1}s=-1}}}
+ // Wände um 1 px verdicken, damit Kanten dicht sind
+ const R=Math.max(2,Math.round(w/450)),T=new Uint8Array(N),W2=new Uint8Array(N);for(let y=0;y<h;y++){let c=0;for(let x=0;x<w+R;x++){if(x<w&&wall[y*w+x])c=R*2+1;if(c>0){const xx=x-R;if(xx>=0&&xx<w)T[y*w+xx]=1;c--}}}
+ for(let x=0;x<w;x++){let c=0;for(let y=0;y<h+R;y++){if(y<h&&T[y*w+x])c=R*2+1;if(c>0){const yy=y-R;if(yy>=0&&yy<h)W2[yy*w+x]=1;c--}}}
+ const lab=new Int32Array(N).fill(-1),comps=[],st=new Int32Array(N);
+ for(let i0=0;i0<N;i0++){if(W2[i0]||lab[i0]>=0)continue;const id=comps.length;let sp=0,n=0,x0=w,y0=h,x1=0,y1=0;st[sp++]=i0;lab[i0]=id;
+  while(sp){const i=st[--sp],x=i%w,y=(i-x)/w;n++;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+   if(x>0&&!W2[i-1]&&lab[i-1]<0){lab[i-1]=id;st[sp++]=i-1}if(x<w-1&&!W2[i+1]&&lab[i+1]<0){lab[i+1]=id;st[sp++]=i+1}
+   if(y>0&&!W2[i-w]&&lab[i-w]<0){lab[i-w]=id;st[sp++]=i-w}if(y<h-1&&!W2[i+w]&&lab[i+w]<0){lab[i+w]=id;st[sp++]=i+w}}
+  comps.push({id,n,x0,y0,x1,y1})}
+ const A=N,ok=comps.map(c=>{const ba=(c.x1-c.x0+1)*(c.y1-c.y0+1);return ba>=A*.006&&ba<=A*.7&&c.n>=ba*.55&&(c.x1-c.x0)>=w*.06&&(c.y1-c.y0)>=h*.03});
+ return{w,h,lab,comps,ok}}
+// Plakat-Layout: erst Kästen (je Kasten eigener Text, Titel mit Doppelpunkt), dann Rest; Lesereihenfolge Zeile für Zeile, links nach rechts
+function posterLayout(words,img,ww,hh){let regs=null;try{if(img){const B=boxLabels(img),sx=B.w/ww,sy=B.h/hh,groups=new Map(),rest=[];
+  for(const wd of words){const cx=Math.round((wd.x0+wd.x1)/2*sx),cy=Math.round((wd.y0+wd.y1)/2*sy),cnt={};for(let dy=-2;dy<=2;dy++)for(let dx=-3;dx<=3;dx++){const x=cx+dx,y=cy+dy;if(x<0||y<0||x>=B.w||y>=B.h)continue;const l=B.lab[y*B.w+x];if(l>=0&&B.ok[l])cnt[l]=(cnt[l]||0)+1}
+   let id=-1,best=0;for(const k in cnt)if(cnt[k]>best){best=cnt[k];id=+k}
+   if(id<0){let ba=1e18;for(const c of B.comps)if(B.ok[c.id]&&cx>=c.x0&&cx<=c.x1&&cy>=c.y0&&cy<=c.y1){const a=(c.x1-c.x0)*(c.y1-c.y0);if(a<ba){ba=a;id=c.id}}}
+   if(id>=0){if(!groups.has(id))groups.set(id,[]);groups.get(id).push(wd)}else rest.push(wd)}
+  const bx=[];for(const [id,ws] of groups){const c=B.comps[id],r=layoutText(ws,1);if(!r.length)continue;const ls=r.flatMap(x=>x.lines);if(ls[0]&&ls[0].length<=40&&ls[0].split(' ').length<=5&&!/[:.!?,]$/.test(ls[0])&&!/^- /.test(ls[0]))ls[0]=ls[0]+':';bx.push({x0:c.x0/sx,y0:c.y0/sy,x1:c.x1/sx,y1:c.y1/sy,lines:ls})}
+  let rr=layoutText(rest,1);
+  // Kasten nur mit Überschrift (z. B. farbiges Etikett): Textblock direkt darunter gehört dazu
+  for(const b of bx){if(b.lines.length>2||!b.lines.every(l=>/[A-ZÄÖÜ]{3}/.test(l)&&l.length<=40))continue;const cx0=b.x0,cx1=b.x1;const hit=rr.filter(r=>{const m=(r.x0+r.x1)/2;return m>=cx0-(cx1-cx0)*.15&&m<=cx1+(cx1-cx0)*.15&&r.x1-r.x0<=(cx1-cx0)*1.6&&r.y0>=b.y1-hh*.01&&r.y0<=b.y1+hh*.2}).sort((p,q)=>p.y0-q.y0);
+   if(hit.length){const r=hit[0];b.lines=[b.lines.join(' ').replace(/:?$/,':'),...r.lines];b.y1=r.y1;rr=rr.filter(x=>x!==r)}}
+  if(bx.length>=2)regs=[...bx,...rr.map(r=>{if(r.lines.length===1&&r.x1-r.x0>=ww*.4&&r.lines[0].length<=140&&!/[.!?]$/.test(r.lines[0]))r.lines=['\u0002'+r.lines[0].replace(/^\d{1,2}\s+(?=[A-ZÄÖÜ])/,'')];return r})]}}catch(e){console.warn('Kästen',e)}
+ if(!regs)regs=layoutText(words,1);if(!regs.length)return[];
+ // Etikett-Überschrift (GROSS, 1–2 Zeilen) + Liste direkt darunter = ein Block (z. B. Spalten mit farbigen Etiketten)
+ {const isH=r=>r.lines.length<=2&&r.lines.every(l=>!/^[\u0002\d]/.test(l)&&l.length<=40&&(l.match(/[A-ZÄÖÜ]/g)||[]).length>=(l.match(/[A-Za-zÄÖÜäöüß]/g)||[]).length*.7),used=new Set();
+  for(const h of [...regs].sort((a,b)=>a.y0-b.y0)){if(used.has(h)||!isH(h)||h.x1==null)continue;const W0=h.x1-h.x0;let y1=h.y1,first=true,ax=null;const add=[];
+   for(;;){const c=regs.filter(r=>r!==h&&!used.has(r)&&r.x1!=null&&!isH(r)&&!/^[\u0002]/.test(r.lines[0])&&(r.x0+r.x1)/2>=h.x0-W0*.25&&(r.x0+r.x1)/2<=h.x1+W0*.25&&r.x1-r.x0<=Math.max(W0,ww*.12)*1.8&&r.y0>=y1-hh*.01&&r.y0<=y1+hh*(first?.12:.05)&&(ax==null||Math.abs(r.x0-ax)<=ww*.04)).sort((p,q)=>p.y0-q.y0)[0];
+    if(!c)break;used.add(c);add.push(...c.lines);y1=c.y1;if(ax==null)ax=c.x0;first=false}
+   if(add.length){h.lines=[h.lines.join(' ').replace(/[-–]\s+(?=[A-ZÄÖÜ])/,'-').replace(/:?$/,':'),...add];h.y1=y1}}
+  regs=regs.filter(r=>!used.has(r))}
+ // Lesereihenfolge per XY-Schnitt über die Rechtecke: erst Spalten, sonst Zeilen
+ const order=rs=>{if(rs.length<=1)return rs;const gap=(k0,k1)=>{const iv=rs.map(r=>[r[k0],r[k1]]).sort((a,b)=>a[0]-b[0]);let end=iv[0][1],best=null;for(const [a,b] of iv.slice(1)){if(a>end&&(!best||a-end>best[1]-best[0]))best=[end,a];end=Math.max(end,b)}return best};
+  const hg=gap('y0','y1'),vg=gap('x0','x1');let k=null,c;if(hg&&(!vg||hg[1]-hg[0]>=(vg[1]-vg[0])*.5)){k='y';c=(hg[0]+hg[1])/2}else if(vg){k='x';c=(vg[0]+vg[1])/2}
+  if(!k){return[...rs].sort((a,b)=>a.y0-b.y0||a.x0-b.x0)}const A=rs.filter(r=>(k==='y'?r.y1:r.x1)<=c),B=rs.filter(r=>(k==='y'?r.y1:r.x1)>c);if(!A.length||!B.length)return[...rs].sort((a,b)=>a.y0-b.y0||a.x0-b.x0);return[...order(A),...order(B)]};
+ const rows=[{r:order(regs)}];
+ // Fortsetzungszeilen (ohne Punkt, klein beginnend) an den vorigen Punkt hängen
+return rows.flatMap(x=>x.r).map(r=>r.lines.reduce((o,l)=>{const p=o[o.length-1];if(p&&/^- /.test(p)&&!/^- /.test(l)&&!/:$/.test(l)&&(/^[a-zäöü(]/.test(l)||!/[.!?:]$/.test(p)))o[o.length-1]=p+' '+l;else o.push(l);return o},[]))}
+function layoutSecs(regs){const H=l=>/^\u0002/.test(l)||l.length<70&&!(/:$/.test(l)&&!/^\d/.test(l))&&(/^\d+[.)]\s*[A-ZÄÖÜ]/.test(l)||(l.match(/[A-ZÄÖÜ]/g)||[]).length>=(l.match(/[A-Za-zÄÖÜäöüß]/g)||[]).length*.7&&(l.match(/[A-Za-zÄÖÜäöüß]/g)||[]).length>=6);
+ const secs=[];let cur=null;for(const r of regs){if(!cur||H(r[0])&&cur.length>1){cur=[];secs.push(cur)}cur.push(...r)}return secs.map(x=>x.map(l=>l.replace(/^\u0002/,'')))}
 async function tessWorker(label){await lib(TESS);if(!tw){status('Texterkennung wird vorbereitet (einmalig ca. 15 MB) …');let fail=null;
   tw=await withTimeout(Tesseract.createWorker('deu',1,{errorHandler:e=>{fail=e},logger:m=>{if(m.status==='recognizing text')status('Lese Text'+(label?' aus '+label:'')+' … '+Math.round((m.progress||0)*100)+' %')}}),120000,'Die Texterkennung konnte nicht geladen werden. Bitte Internetverbindung prüfen und nochmal versuchen.');if(fail)throw fail}return tw}
 async function posterSecs(src,label){try{const b=src instanceof HTMLCanvasElement?src:await createImageBitmap(src);const k=Math.min(3,Math.max(1,3200/b.width)),c=document.createElement('canvas');c.width=Math.round(b.width*k);c.height=Math.round(b.height*k);const g=c.getContext('2d');g.filter='grayscale(1) contrast(1.25)';g.drawImage(b,0,0,c.width,c.height);
   const w=await tessWorker(label);const r=await withTimeout(w.recognize(c,{},{blocks:true,text:true}),240000,'Die Texterkennung hat zu lange gebraucht.');status('');
   const words=[];for(const bl of r.data.blocks||[])for(const p of bl.paragraphs||[])for(const l of p.lines||[])for(const x of l.words||[])words.push({t:x.text,x0:x.bbox.x0,y0:x.bbox.y0,x1:x.bbox.x1,y1:x.bbox.y1,c:x.confidence});
-  const sure=words.filter(x=>x.c>=80&&/[A-Za-zÄÖÜäöüß]{4,}/.test(x.t)).length;if(sure<40||sure<words.length*.35)return null;
-  const secs=layoutSecs(layoutText(words));return secs.length?secs:null}catch(e){console.warn('Plakat-Erkennung',e);status('');return null}}
+  if(lsGet('pl_debug'))(window.__plws||(window.__plws=[])).push({label,w:c.width,h:c.height,words});
+  const sure=words.filter(x=>x.c>=80&&/[A-Za-zÄÖÜäöüß]{4,}/.test(x.t)).length;if(sure<40||sure<words.length*.2)return null;
+  let img=null;try{const k2=Math.min(1,1400/b.width),cc=document.createElement('canvas');cc.width=Math.round(b.width*k2);cc.height=Math.round(b.height*k2);const g2=cc.getContext('2d',{willReadFrequently:true});g2.drawImage(b,0,0,cc.width,cc.height);img=g2.getImageData(0,0,cc.width,cc.height)}catch(e){}
+  const secs=layoutSecs(posterLayout(words,img,c.width,c.height));return secs.length?secs:null}catch(e){console.warn('Plakat-Erkennung',e);status('');return null}}
 async function tessOcr(blob,label){await lib(TESS);
  try{if(!tw){status('Texterkennung wird vorbereitet (einmalig ca. 15 MB) …');let fail=null;
    tw=await withTimeout(Tesseract.createWorker('deu',1,{errorHandler:e=>{fail=e},logger:m=>{if(m.status==='recognizing text')status('Lese Text'+(label?' aus '+label:'')+' … '+Math.round((m.progress||0)*100)+' %')}}),120000,'Die Texterkennung konnte nicht geladen werden. Bitte Internetverbindung prüfen und nochmal versuchen.');if(fail)throw fail}
@@ -536,7 +591,7 @@ const doInst=async()=>{if(instEv){instEv.prompt();const r=await instEv.userChoic
 $('#instBtn').onclick=doInst;$('#instGo').onclick=doInst;$('#instX').onclick=()=>{lsSet('pl_inst_x','1');instBar()};instBar();
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 // Update-Hinweis: läuft eine ältere Version (z. B. installierte App lange offen), Knopf zum Neuladen zeigen
-const APP_V='physio-lernraum-v64';
+const APP_V='physio-lernraum-v65';
 async function chkUpd(){try{const t=await(await fetch('sw.js',{cache:'no-store'})).text();const v=(t.match(/physio-lernraum-v\d+/)||[])[0];if(v&&v!==APP_V&&+v.split('-v')[1]>+APP_V.split('-v')[1]){let b=document.getElementById('updBar');if(!b){b=document.createElement('div');b.id='updBar';b.className='updbar';b.innerHTML='<span>Es gibt eine neue Version der App.</span><button id="updGo">Jetzt aktualisieren</button>';document.body.appendChild(b);b.querySelector('#updGo').onclick=async()=>{if(S.busy&&!confirm('Die KI arbeitet gerade. Trotzdem jetzt aktualisieren?'))return;try{const r=await navigator.serviceWorker?.getRegistration();await r?.update()}catch(e){}location.reload()}}}}catch(e){}}
 setTimeout(chkUpd,4000);setInterval(chkUpd,5*60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)chkUpd()});
 
