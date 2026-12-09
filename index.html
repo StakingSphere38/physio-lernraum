@@ -178,7 +178,7 @@ body.zmode .top,body.zmode nav{display:none!important}body.zmode main{padding-to
    <div class="card"><h3>KI-Modus</h3>
     <p class="mute" id="aiState" style="margin-top:0"></p>
     <label class="aim"><input type="radio" name="aim" value="local"><span><b>App-eigene KI</b> (empfohlen). Läuft direkt auf deinem Gerät: kostenlos, ohne Konto, ohne Limit, deine Unterlagen verlassen das Gerät nicht. Wird einmalig heruntergeladen.</span></label>
-    <div id="lmBox" class="sub"><label for="lmSel">Größe der KI</label><select id="lmSel"></select>
+    <div id="lmBox" class="sub"><label for="lmSel">Größe der KI</label><select id="lmSel"></select><p class="small" id="lmRec" style="margin:8px 0 0"></p>
      <button id="lmGo" style="margin-top:10px;width:100%">KI herunterladen und starten</button>
      <div id="lmProgW" hidden style="margin-top:10px"><div class="prog"><i id="lmBar"></i></div><p class="mute small" id="lmInfo"></p></div>
      <p class="mute small">Am besten im WLAN. Braucht Chrome, Edge oder Safari (ab iOS 26) auf einem aktuellen Gerät. Kleine KIs machen öfter Fehler, also im Zweifel mit den Unterlagen abgleichen.</p></div>
@@ -433,7 +433,7 @@ async function pickModel(key){const r=await fetch(GAPI+'models?pageSize=200',{he
  return[...fl,...ok.filter(n=>n==='gemini-flash-latest')]}
 // ---------- App-eigene KI (WebLLM, läuft im Browser über WebGPU) ----------
 const WL='https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm';
-const LM={klein:{id:'Qwen3-0.6B-q4f16_1-MLC',l:'Klein: ca. 0,5 GB, für ältere Handys, einfachste Qualität'},mittel:{id:'Qwen3-1.7B-q4f16_1-MLC',l:'Mittel: ca. 1 GB, für die meisten Handys (empfohlen)'},gross:{id:'Qwen3-4B-q4f16_1-MLC',l:'Groß: ca. 2,3 GB, für PCs und Laptops mit Grafikkarte'},pc:{id:'Qwen3.5-4B-q4f16_1-MLC',l:'PC Plus: ca. 3 GB, neueste KI, beste Lernzettel am PC'},profi:{id:'Qwen3-8B-q4f16_1-MLC',l:'Profi: ca. 4,5 GB, nur für Gaming-PCs (mind. 6 GB Grafikspeicher)'}};
+const LM={klein:{id:'Qwen3-0.6B-q4f16_1-MLC',l:'Klein: ca. 0,5 GB, für ältere Handys, einfachste Qualität'},mittel:{id:'Qwen3-1.7B-q4f16_1-MLC',l:'Mittel: ca. 1 GB, für die meisten Handys'},gross:{id:'Qwen3-4B-q4f16_1-MLC',l:'Groß: ca. 2,3 GB, für PCs und Laptops mit Grafikkarte'},pc:{id:'Qwen3.5-4B-q4f16_1-MLC',l:'PC Plus: ca. 3 GB, neueste KI, beste Lernzettel am PC'},profi:{id:'Qwen3-8B-q4f16_1-MLC',l:'Profi: ca. 4,5 GB, nur für Gaming-PCs (mind. 6 GB Grafikspeicher)'}};
 const hasGPU=!!navigator.gpu;
 let eng=null,engId='',engP=null,lmOk=0;
 function lmProg(p){$('#lmProgW').hidden=false;$('#lmBar').style.width=Math.round((p.progress||0)*100)+'%';$('#lmInfo').textContent=(p.progress<1?'Lade KI … '+Math.round((p.progress||0)*100)+' %':'KI bereit.')+(p.text?' ('+String(p.text).slice(0,90)+')':'');if(p.progress<1)status('Die App-eigene KI wird geladen: '+Math.round((p.progress||0)*100)+' %. Beim ersten Mal dauert das ein paar Minuten.');else status('')}
@@ -476,16 +476,33 @@ function aiMode(){return lsGet('pl_ai')||(hasGPU?'local':'none')}
 addEventListener('pagehide',()=>{if(!engP||eng)lsSet('pl_lm_run','')});
 function crashGuard(){const r=lsGet('pl_lm_run');if(!r)return;lsSet('pl_lm_run','');const cur=lsGet('pl_lm')||'mittel',down={profi:'pc',pc:'gross',gross:'mittel',mittel:'klein'}[cur];
  if(IS_MOBILE&&down&&LM[cur].id===r){lsSet('pl_lm',down);setTimeout(()=>status('Die KI „'+LM[cur].l.split(':')[0]+'“ war für dieses Gerät zu groß, die Seite ist dabei neu gestartet. Ich habe auf „'+LM[down].l.split(':')[0]+'“ umgestellt.'),800)}}
+// Welche KI passt zu diesem Gerät? (Grafikkarte über WebGPU, Arbeitsspeicher, Handy/PC)
+const LMRANK=['klein','mittel','gross','pc','profi'],lmName=k=>LM[k].l.split(':')[0];
+async function recLm(){if(!hasGPU)return{k:null,why:'Dieser Browser kann die App-eigene KI nicht ausführen.'};let ad=null;try{ad=await navigator.gpu.requestAdapter({powerPreference:'high-performance'})}catch(e){}
+ if(!ad)return{k:null,why:'Auf diesem Gerät ist keine nutzbare Grafikkarte für die KI freigegeben.'};
+ if(!ad.features.has('shader-f16'))return{k:null,why:'Die Grafikkarte dieses Geräts unterstützt die KI-Modelle der App nicht. Bitte „Ohne KI“ oder Gemini nutzen.'};
+ const inf=ad.info||{},v=((inf.vendor||'')+' '+(inf.architecture||'')+' '+(inf.description||'')).toLowerCase(),mem=navigator.deviceMemory||0,buf=ad.limits?.maxBufferSize||0;
+ if(ad.isFallbackAdapter||inf.isFallbackAdapter)return{k:'klein',why:'Dieses Gerät rechnet die KI ohne echte Grafikkarte, daher nur die kleine.'};
+ if(IOS)return{k:'mittel',why:'iPhone/iPad: „Mittel“ läuft flüssig, größere KIs können die App abstürzen lassen.'};
+ if(IS_MOBILE)return mem&&mem<=4?{k:'klein',why:'Handy mit wenig Arbeitsspeicher.'}:{k:'mittel',why:'Für Handys ist „Mittel“ die beste Wahl.'};
+ if(/nvidia|amd|radeon|ati/.test(v)&&buf>=2**31)return{k:'pc',why:'PC mit eigener Grafikkarte erkannt.'};
+ if(/apple/.test(v))return{k:'gross',why:'Mac mit Apple-Chip erkannt.'};
+ return{k:'mittel',why:'Laptop/PC ohne eigene Grafikkarte erkannt (Grafik im Prozessor).'}}
+S.rec=null;recLm().then(r=>{S.rec=r;if(r.k&&!lsGet('pl_lm'))lsSet('pl_lm',r.k);setupAI()}).catch(()=>{});
+function lmRecUI(){const el=$('#lmRec');if(!el)return;const r=S.rec,cur=$('#lmSel').value||lsGet('pl_lm')||'mittel';if(!r){el.textContent='';return}
+ if(!r.k){el.innerHTML='<b style="color:var(--co)">⚠ '+esc(r.why)+'</b>';return}
+ const over=LMRANK.indexOf(cur)>LMRANK.indexOf(r.k);
+ el.innerHTML='<b>★ Empfohlen für dieses Gerät: „'+esc(lmName(r.k))+'“</b>. '+esc(r.why)+(over?'<br><b style="color:var(--co)">⚠ Die gewählte KI „'+esc(lmName(cur))+'“ ist größer als empfohlen.</b> Sie kann sehr langsam sein oder abstürzen. Startet sie nicht, stellt die App automatisch auf „'+esc(lmName(r.k))+'“ zurück und sagt dir Bescheid.':cur===r.k?' Diese ist gerade ausgewählt ✓':'')}
 function setupAI(){const mode=aiMode(),k=lsGet('pl_key'),m=lsGet('pl_model');
  S.ai=mode==='gemini'&&k&&m?mkGemini(k,m):mode==='local'&&hasGPU&&lsGet('pl_lm_ok')?mkLM():null;
  document.querySelectorAll('[name=aim]').forEach(r=>r.checked=r.value===mode);$('#lmBox').hidden=mode!=='local';$('#gemBox').hidden=mode!=='gemini';
- $('#lmSel').innerHTML=Object.entries(LM).map(([k2,v])=>`<option value="${k2}" ${(lsGet('pl_lm')||'mittel')===k2?'selected':''}>${esc(v.l)}</option>`).join('');
+ $('#lmSel').innerHTML=Object.entries(LM).map(([k2,v])=>`<option value="${k2}" ${(lsGet('pl_lm')||'mittel')===k2?'selected':''}>${S.rec?.k===k2?'★ ':''}${esc(v.l)}${S.rec?.k===k2?' (empfohlen für dieses Gerät)':''}</option>`).join('');lmRecUI();
  $('#lmGo').textContent=lsGet('pl_lm_ok')?'KI testen':'KI herunterladen und starten';
  renderAll()}
 function aiLabel(){const mode=aiMode();if(mode==='none')return'Modus: Ohne KI (feste Regeln).';if(mode==='local')return!hasGPU?'Dieser Browser kann die App-eigene KI nicht ausführen. Bitte „Ohne KI“ oder Gemini wählen.':lsGet('pl_lm_ok')?'App-eigene KI eingerichtet ✓ ('+LM[lsGet('pl_lm')||'mittel'].l.split(':')[0]+')':'App-eigene KI noch nicht heruntergeladen.';return S.ai?'Gemini eingerichtet ✓ ('+lsGet('pl_model')+')':'Gemini: noch kein Schlüssel.'}
 document.querySelectorAll('[name=aim]').forEach(r=>r.onchange=()=>{lsSet('pl_ai',r.value);setupAI()});
 $('#lmSel').onchange=()=>{lsSet('pl_lm',$('#lmSel').value);lsSet('pl_lm_ok','');setupAI()};
-$('#lmGo').onclick=e=>busy(e.target,'Lädt …',async()=>{lsSet('pl_lm_ok','');lsSet('pl_lm',$('#lmSel').value);const f=mkLM();const r=await f('Antworte nur mit dem Wort: Bereit');if(!r.text)throw new Error('Die KI hat nicht geantwortet.');lsSet('pl_lm_ok','1');status('Die App-eigene KI („'+LM[lsGet('pl_lm')||'mittel'].l.split(':')[0]+'“) ist bereit. Ab jetzt startet sie aus dem Speicher des Geräts.')}).then(()=>setupAI());
+$('#lmGo').onclick=e=>busy(e.target,'Lädt …',async()=>{lsSet('pl_lm_ok','');const want=$('#lmSel').value;lsSet('pl_lm',want);const f=mkLM();let r;try{r=await f('Antworte nur mit dem Wort: Bereit');if(!r.text)throw new Error('Die KI hat nicht geantwortet.')}catch(err){const rk=S.rec?.k;if(rk&&LMRANK.indexOf(want)>LMRANK.indexOf(rk)){lsSet('pl_lm',rk);setupAI();throw new Error('Die KI „'+lmName(want)+'“ läuft auf diesem Gerät nicht ('+String(err.message||err).slice(0,120)+'). Ich habe auf die empfohlene „'+lmName(rk)+'“ zurückgestellt. Bitte die Seite einmal neu laden und dann „KI herunterladen und starten“ tippen.')}throw err}lsSet('pl_lm_ok','1');status('Die App-eigene KI („'+LM[lsGet('pl_lm')||'mittel'].l.split(':')[0]+'“) ist bereit. Ab jetzt startet sie aus dem Speicher des Geräts.')}).then(()=>setupAI());
 $('#keySave').onclick=e=>busy(e.target,'Teste …',async()=>{const k=$('#keyIn').value.trim()||lsGet('pl_key');if(!k)throw new Error('Bitte einen Schlüssel einfügen.');
  const cands=await pickModel(k);let last;for(const m of cands.slice(0,4)){try{await mkGemini(k,m)('Antworte nur mit: OK');lsSet('pl_key',k);lsSet('pl_model',m);$('#keyIn').value='';lsSet('pl_ai','gemini');status('Gemini eingerichtet. Los geht’s!');return setupAI()}catch(err){last=err}}
  throw last||new Error('Kein passendes KI-Modell gefunden.')});
