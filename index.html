@@ -194,8 +194,8 @@ const pend={};
 function saveDeck(d){clearTimeout(pend[d.id]);pend[d.id]=setTimeout(()=>S.store.set('decks',d.id,d).catch(e=>status('Speichern fehlgeschlagen: '+e.message)),700)}
 
 function mkIdb(){return new Promise((res,rej)=>{const r=indexedDB.open('physio-lernraum',2);
- r.onupgradeneeded=()=>{for(const c of['mats','chunks','decks','notes'])if(!r.result.objectStoreNames.contains(c))r.result.createObjectStore(c,{keyPath:'id'})};r.onerror=()=>rej(r.error);
- r.onsuccess=()=>{const db=r.result;const tx=(c,m,fn)=>new Promise((ok,no)=>{const t=db.transaction(c,m);const q=fn(t.objectStore(c));t.oncomplete=()=>ok(q.result);t.onerror=()=>no(t.error||new Error('Speicherfehler'))});
+ r.onupgradeneeded=()=>{for(const c of['mats','chunks','decks','notes'])if(!r.result.objectStoreNames.contains(c))r.result.createObjectStore(c,{keyPath:'id'})};r.onerror=()=>rej(r.error);r.onblocked=()=>status('Die App ist noch in einem anderen Tab oder Fenster mit einer älteren Version offen. Bitte dort einmal neu laden (F5) oder den Tab schließen.');
+ r.onsuccess=()=>{const db=r.result;db.onversionchange=()=>{db.close();status('Es gibt eine neue Version der App. Bitte diese Seite einmal neu laden (F5).')};const tx=(c,m,fn)=>new Promise((ok,no)=>{const t=db.transaction(c,m);const q=fn(t.objectStore(c));t.oncomplete=()=>ok(q.result);t.onerror=()=>no(t.error||new Error('Speicherfehler'))});
   res({kind:'idb',list:c=>tx(c,'readonly',st=>st.getAll()),get:async(c,id)=>(await tx(c,'readonly',st=>st.get(id)))||null,set:(c,id,v)=>tx(c,'readwrite',st=>st.put(JSON.parse(JSON.stringify({...v,id})))),del:(c,id)=>tx(c,'readwrite',st=>st.delete(id))})}})}
 async function init(){
  try{S.store=await mkIdb()}catch(e){S.store=mkLocal();status('Dieser Browser erlaubt keinen großen Speicher. Bitte die App nicht im privaten Modus öffnen.')}
