@@ -500,16 +500,19 @@ const WL='https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm';
 const LM={klein:{id:'Qwen3-0.6B-q4f16_1-MLC',l:'Klein: ca. 0,5 GB, für ältere Handys, einfachste Qualität'},mittel:{id:'Qwen3-1.7B-q4f16_1-MLC',l:'Mittel: ca. 1 GB, für die meisten Handys'},gross:{id:'Qwen3-4B-q4f16_1-MLC',l:'Groß: ca. 2,3 GB, für PCs und Laptops mit Grafikkarte'},pc:{id:'Qwen3.5-4B-q4f16_1-MLC',l:'PC Plus: ca. 3 GB, neueste KI, beste Lernzettel am PC'},profi:{id:'Qwen3-8B-q4f16_1-MLC',l:'Profi: ca. 4,5 GB, nur für Gaming-PCs (mind. 6 GB Grafikspeicher)'}};
 const hasGPU=!!navigator.gpu;
 let eng=null,engId='',engP=null,lmOk=0;
-function lmProg(p){$('#lmProgW').hidden=false;$('#lmBar').style.width=Math.round((p.progress||0)*100)+'%';$('#lmInfo').textContent=(p.progress<1?'Lade KI … '+Math.round((p.progress||0)*100)+' %':'KI bereit.')+(p.text?' ('+String(p.text).slice(0,90)+')':'');if(p.progress<1)status('Die App-eigene KI wird geladen: '+Math.round((p.progress||0)*100)+' %. Beim ersten Mal dauert das ein paar Minuten.');else status('')}
+function lmProg(p){$('#lmProgW').hidden=false;$('#lmBar').style.width=Math.round((p.progress||0)*100)+'%';$('#lmInfo').textContent=(p.progress<1?'Lade KI … '+Math.round((p.progress||0)*100)+' %':'KI bereit.')+(p.text?' ('+String(p.text).slice(0,90)+')':'');if(lmQuiet)return;if(p.progress<1)status(lmHave(engId)||/cache/i.test(p.text||'')?'KI startet … '+Math.round((p.progress||0)*100)+' %':'Die App-eigene KI wird zum ersten Mal heruntergeladen: '+Math.round((p.progress||0)*100)+' %. Das dauert einmalig ein paar Minuten, danach startet sie schnell.');else status('')}
+let lmQuiet=false;
+// KI schon beim App-Start leise im Hintergrund in den Speicher holen, wenn sie früher schon heruntergeladen wurde
+setTimeout(()=>{try{const id=LM[lsGet('pl_lm')||'mittel'].id;if(lsGet('pl_ai')==='local'&&hasGPU&&lmHave(id)&&!eng&&!engP&&!vlm&&!vlmP)engine(true).catch(e=>{console.warn('KI-Vorstart',e);lmQuiet=false})}catch(e){}},2500);const lmHave=id=>(lsGet('pl_lm_have')||'').split('|').includes(id)||(!!lsGet('pl_lm_ok')&&lsGet('pl_lm_run')===id);
 // Grafikkarte schonen: WebLLM rechnet den Eingabetext in Blöcken von bis zu 1024 Wörtern am Stück.
 // Auf schwächeren Grafikkarten (und unter Windows mit 2-Sekunden-Zeitlimit) führt das zum Absturz.
 // Kleinere Blöcke = jeder Rechenschritt ist kurz, die Antwort kommt nur etwas später.
 const IS_MOBILE=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||navigator.userAgentData?.mobile;
 function tameGPU(e){try{const size=+(lsGet('pl_chunk')||(IS_MOBILE?128:256));for(const p of e.loadedModelIdToPipeline?.values?.()||[])if(p&&p.prefillChunkSize>size)p.prefillChunkSize=size}catch(err){console.warn('tameGPU',err)}}
-async function engine(){const id=LM[lsGet('pl_lm')||'mittel'].id;if(eng&&engId===id)return eng;if(engP&&engId===id)return engP;
+async function engine(quiet){const id=LM[lsGet('pl_lm')||'mittel'].id;if(eng&&engId===id)return eng;if(engP&&engId===id){if(!quiet)lmQuiet=false;return engP}lmQuiet=!!quiet;
  if(!hasGPU)throw new Error('Dieser Browser kann die App-eigene KI nicht ausführen (WebGPU fehlt). Nutze ein aktuelles Chrome, Edge oder Safari, oder unter „Mehr“ den Modus „Ohne KI“.');
- engId=id;engP=(async()=>{await vlmFree();const w=await import(WL);if(eng){try{await eng.unload()}catch(e){}eng=null}lsSet('pl_lm_run',id);eng=await w.CreateMLCEngine(id,{initProgressCallback:lmProg});tameGPU(eng);return eng})();
- try{const e=await engP;status('');return e}catch(e){engP=null;engId='';throw new Error('Die App-eigene KI konnte nicht starten ('+(e.message||e)+'). Tipp: unter „Mehr“ eine kleinere KI wählen.')}}
+ engId=id;engP=(async()=>{await vlmFree();const w=await import(WL);if(eng){try{await eng.unload()}catch(e){}eng=null}lsSet('pl_lm_run',id);eng=await w.CreateMLCEngine(id,{initProgressCallback:lmProg});tameGPU(eng);if(!lmHave(id))lsSet('pl_lm_have',[(lsGet('pl_lm_have')||''),id].filter(Boolean).join('|'));lmQuiet=false;return eng})();
+ try{const e=await engP;if(!quiet)status('');return e}catch(e){engP=null;engId='';throw new Error('Die App-eigene KI konnte nicht starten ('+(e.message||e)+'). Tipp: unter „Mehr“ eine kleinere KI wählen.')}}
 const clean=t=>String(t||'').replace(/<think>[\s\S]*?(<\/think>|$)/g,'').trim();
 function mkLM(){const run=async(input,opts={})=>{chkStop();const sig=abortC?.signal;const e=sig?await Promise.race([engine(),new Promise((_,rej)=>sig.addEventListener('abort',()=>rej(new Error(STOPERR)),{once:true}))]):await engine();chkStop();
   const msgs=[{role:'system',content:'/no_think Du bist ein Lernassistent für die Physiotherapie-Ausbildung und antwortest immer auf Deutsch.'},...(typeof input==='string'?[{role:'user',content:input}]:input.map(m=>({role:m.role,content:m.content})))];
@@ -591,13 +594,20 @@ const doInst=async()=>{if(instEv){instEv.prompt();const r=await instEv.userChoic
 $('#instBtn').onclick=doInst;$('#instGo').onclick=doInst;$('#instX').onclick=()=>{lsSet('pl_inst_x','1');instBar()};instBar();
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 // Update-Hinweis: läuft eine ältere Version (z. B. installierte App lange offen), Knopf zum Neuladen zeigen
-const APP_V='physio-lernraum-v67';
+const APP_V='physio-lernraum-v68';
 async function chkUpd(){try{const t=await(await fetch('sw.js',{cache:'no-store'})).text();const v=(t.match(/physio-lernraum-v\d+/)||[])[0];if(v&&v!==APP_V&&+v.split('-v')[1]>+APP_V.split('-v')[1]){let b=document.getElementById('updBar');if(!b){b=document.createElement('div');b.id='updBar';b.className='updbar';b.innerHTML='<span>Es gibt eine neue Version der App.</span><button id="updGo">Jetzt aktualisieren</button>';document.body.appendChild(b);b.querySelector('#updGo').onclick=async()=>{if(S.busy&&!confirm('Die KI arbeitet gerade. Trotzdem jetzt aktualisieren?'))return;try{const r=await navigator.serviceWorker?.getRegistration();await r?.update()}catch(e){}location.reload()}}}}catch(e){}}
 setTimeout(chkUpd,4000);setInterval(chkUpd,5*60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)chkUpd()});
 
 // ---------- KI-Helfer ----------
 const NOAI='Die KI ist noch nicht eingerichtet. Tippe unten auf „Mehr“ und lade die App-eigene KI herunter, oder nutze die Funktionen ohne KI.';
-async function ask(prompt,opts={}){if(!S.ai)throw new Error(NOAI);return S.ai(prompt,opts)}
+// Vorrang: Eine Antwortprüfung (prio) unterbricht die Hintergrund-Erzeugung kurz; die lokale KI kann nur eine Sache gleichzeitig
+let inflight=null,prioN=0,preempt=null;const prioWait=[];
+async function ask(prompt,opts={}){if(!S.ai)throw new Error(NOAI);if(S.ai.kind!=='local')return S.ai(prompt,opts);
+ if(opts.prio){prioN++;try{if(inflight){preempt=inflight;try{eng&&eng.interruptGenerate()}catch(e){}await inflight.catch(()=>{})}return await S.ai(prompt,opts)}finally{if(!--prioN)prioWait.splice(0).forEach(r=>r())}}
+ while(prioN)await new Promise(r=>prioWait.push(r));
+ for(;;){const p=S.ai(prompt,opts);inflight=p;let r;try{r=await p}finally{if(inflight===p)inflight=null}
+  if(preempt!==p)return r;preempt=null;while(prioN)await new Promise(r=>prioWait.push(r))}}
+async function prioBusy(btn,txt,fn){if(!S.busy)return busy(btn,txt,fn);const o=btn.textContent;btn.disabled=true;btn.textContent=txt;try{await fn()}catch(e){status(e.message)}finally{btn.disabled=false;btn.textContent=o}}
 function parseQA(t){const out=[];let cur=null,last='';
  for(const raw of String(t).split('\n')){const l=raw.trim().replace(/^[*_#>\s-]+/,'').replace(/\*\*/g,'').replace(/^\d+[.)]\s*(?=[A-Za-zÄÖÜ]+\s*:)/,'');let m;
   if(m=l.match(/^(?:F|Frage)\s*\d*\s*:\s*(.+)/i)){cur={q:m[1].trim()};out.push(cur);last='q'}
@@ -947,8 +957,8 @@ $('#quizBox').addEventListener('click',async e=>{const t=e.target,z=S.quiz;
    if(!z.qs.length)throw new Error('Die KI hat keine brauchbaren Fragen geliefert. Bitte nochmal versuchen.');return}
   const nm=topic||S.mats.filter(m=>S.sel.has(m.id)).map(m=>m.name).slice(0,2).join(', ')||'Quiz';status('');S.quiz={id:uid(),name:nm,created:Date.now(),type,qs,i:0,score:0};saveQuiz(S.quiz);renderQuiz()});
  const p=t.closest('[data-pick]');if(p&&z){const q=z.qs[z.i];q.pick=+p.dataset.pick;if(q.pick===q.correct)z.score++;saveQuiz(z);renderQuiz()}
- if(t.id==='qCheck')busy(t,'Prüfe …',async()=>{const q=z.qs[z.i];q.ans=$('#qAns').value.trim();if(!q.ans)throw new Error('Bitte erst eine Antwort schreiben.');
-  const gr=(await ask(`${ROLE}\nBewerte die Antwort freundlich und ehrlich mit 0 bis 3 Punkten (3 = vollständig und korrekt). Nenne kurz, was gut war und was fehlt.\nFrage: ${q.q}\nMusterantwort: ${q.model}\nAntwort der lernenden Person: ${q.ans}\nAntworte NUR in diesem Format:\nPunkte: Zahl von 0 bis 3\nFeedback: kurzes Feedback`)).text;q.res={punkte:+((gr.match(/Punkte\s*:\s*(\d)/i)||[0,0])[1]),feedback:(gr.match(/Feedback\s*:\s*([\s\S]+)/i)||[0,gr])[1].trim()};
+ if(t.id==='qCheck')prioBusy(t,'Prüfe …',async()=>{const q=z.qs[z.i];q.ans=$('#qAns').value.trim();if(!q.ans)throw new Error('Bitte erst eine Antwort schreiben.');
+  const gr=(await ask(`${ROLE}\nBewerte die Antwort freundlich und ehrlich mit 0 bis 3 Punkten (3 = vollständig und korrekt). Nenne kurz, was gut war und was fehlt.\nFrage: ${q.q}\nMusterantwort: ${q.model}\nAntwort der lernenden Person: ${q.ans}\nAntworte NUR in diesem Format:\nPunkte: Zahl von 0 bis 3\nFeedback: kurzes Feedback`,{prio:1})).text;q.res={punkte:+((gr.match(/Punkte\s*:\s*(\d)/i)||[0,0])[1]),feedback:(gr.match(/Feedback\s*:\s*([\s\S]+)/i)||[0,gr])[1].trim()};
   q.res.punkte=Math.max(0,Math.min(3,+q.res.punkte||0));z.score+=q.res.punkte;saveQuiz(z);status('');renderQuiz()});
  if(t.id==='qNext'){z.i++;saveQuiz(z);renderQuiz()}
  if(t.id==='qEnd'||t.id==='qNew'){if(z)saveQuiz(z);S.quiz=null;renderQuiz()}
