@@ -86,7 +86,12 @@ dialog::backdrop{background:#0008}
 .zerkl{background:light-dark(#eaf7f0,#15302a);border-left:5px solid #2f9e6e;border-radius:12px;padding:10px 14px;margin:4px 0 10px;font-size:15.5px;line-height:1.5}.zerkl::before{content:"Kurz erklärt";display:block;font:700 12px Inter;color:#2f9e6e;margin-bottom:2px}
 .zsub{font:700 14px Inter;color:var(--pet);margin:14px 0 2px;padding-top:8px;border-top:1px solid var(--line)}:root[data-theme=dark] .zsub{color:#8fd8e8}
 .zchk{display:inline-block;font:600 11px Inter;background:light-dark(#fff4e5,#3a2a12);color:light-dark(#9a5b00,#ffc46b);border-radius:999px;padding:1px 8px;margin-left:6px;vertical-align:middle}
-@media print{.top,nav,#status,.noprint{display:none!important}body{padding:0;background:#fff}main{padding:0}.zsec{border-color:#ccc}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+body.zmode .top,body.zmode nav{display:none!important}body.zmode main{padding-top:0}
+.ztool{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;padding:10px 4px;background:var(--bg);border-bottom:1px solid var(--line);margin-bottom:6px}
+.zdesk{background:light-dark(#dfe5e8,#111618);margin:0 -16px;padding:18px 12px 40px;min-height:90vh}
+.paper{color-scheme:light;background:#fff;color:#1d2b30;max-width:820px;margin:0 auto;padding:36px 40px;box-shadow:0 6px 28px rgba(0,0,0,.18);border-radius:6px}
+@media (max-width:600px){.paper{padding:18px 14px}.zdesk{padding:10px 4px 30px}}
+@media print{.top,nav,#status,.noprint,.ztool{display:none!important}.zdesk{background:none;padding:0;margin:0}.paper{box-shadow:none;padding:0;max-width:none}body{padding:0;background:#fff}main{padding:0}.zsec{border-color:#ccc}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 @media(max-width:600px){
  nav{position:fixed;bottom:0;left:0;right:0;background:var(--pet);z-index:9;justify-content:space-around;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
  nav a{flex-direction:column;gap:2px;font-size:11px;padding:6px 4px;border-radius:12px;flex:1;justify-content:center}
@@ -219,7 +224,7 @@ const lib=src=>libs[src]??=new Promise((r,j)=>{const s=document.createElement('s
 const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',PDFW='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',JSZIP='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
 const paras=(xml,p,t)=>{const d=new DOMParser().parseFromString(xml,'application/xml');return[...d.getElementsByTagName(p)].map(e=>[...e.getElementsByTagName(t)].map(x=>x.textContent).join('')).filter(s=>s.trim()).join('\n')};
 const num=s=>+(s.match(/(\d+)\.xml/)||[0,0])[1];
-const TESS='https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';let tw=null;
+const H2P='https://cdn.jsdelivr.net/npm/html2pdf.js@0.14.0/dist/html2pdf.bundle.min.js';const TESS='https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';let tw=null;
 const withTimeout=(p,ms,msg)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error(msg)),ms))]);
 async function tessOcr(blob,label){await lib(TESS);
  try{if(!tw){status('Texterkennung wird vorbereitet (einmalig ca. 15 MB) …');let fail=null;
@@ -730,15 +735,17 @@ async function makeNote(m,btn){const raw=await matText(m),src=/\[(Folie|Seite) \
  const n={id:m.id,mat:m.id,name:m.name,text,ai:S.ai?S.ai.kind:'none',created:Date.now()};await S.store.set('notes',m.id,n);return n}
 async function openZettel(id){S.zettel=id;location.hash='zettel';const m=S.mats.find(x=>x.id===id),B=$('#zBox');let n=await S.store.get('notes',id).catch(()=>null);
  const draw=async()=>{if(!n){B.innerHTML=`<button class="ghost noprint" id="zBack">← Zurück</button><div class="zhead"><h2>${esc(m.name)}</h2><p>Noch kein Lernzettel. Die ${S.ai?'KI':'App'} fasst die Unterlage übersichtlich zusammen: Abschnitte, Fachbegriffe, Definitionen, Beispiele und Merksätze.</p></div><button id="zMake" style="width:100%">Lernzettel erstellen</button>${S.ai?'':'<p class="mute small">Ohne KI wird der Lernzettel nur aus der Folienstruktur gebaut. Mit der App-eigenen KI (unter „Mehr“) wird er deutlich besser.</p>'}`;}
-  else{const src=await matText(m),r=renderNote(n.text,n.ai==='none'?'':src);B.innerHTML=`<div class="row noprint" style="justify-content:space-between"><button class="ghost" id="zBack">← Zurück</button><div class="row"><button class="sec" id="zPrint">Drucken / PDF</button><button class="sec" id="zRe">Neu erstellen</button></div></div><div class="zt"><div class="zhead"><h2>${esc(r.title||m.name)}</h2><p>Lernzettel · ${new Date(n.created).toLocaleDateString('de-DE')}${n.ai!=='none'?' · von der KI erstellt, „bitte prüfen“ = steht so nicht eindeutig in der Unterlage':''}</p></div>${r.html||'<p>Der Lernzettel ist leer. Bitte neu erstellen.</p>'}</div>`}
+  else{const src=await matText(m),r=renderNote(n.text,n.ai==='none'?'':src);B.innerHTML=`<div class="ztool noprint"><button class="ghost" id="zBack">← Zurück</button><div class="row"><button id="zPdf">⬇ Als PDF herunterladen</button><button class="sec" id="zPrint">Drucken</button><button class="ghost" id="zRe">Neu erstellen</button></div></div><div class="zdesk"><div class="zt paper" id="zPaper"><div class="zhead"><h2>${esc(r.title||m.name)}</h2><p>Lernzettel · ${new Date(n.created).toLocaleDateString('de-DE')}${n.ai!=='none'?' · von der KI erstellt, „bitte prüfen“ = steht so nicht eindeutig in der Unterlage':''}</p></div>${r.html||'<p>Der Lernzettel ist leer. Bitte neu erstellen.</p>'}</div></div>`}
   $('#zBack').onclick=()=>{S.zettel=null;location.hash='unterlagen'};
   const mk=$('#zMake')||$('#zRe');if(mk)mk.onclick=e=>busy(e.target,'Erstelle …',async()=>{n=await makeNote(m,e.target);status('');await draw()});
+  const pd=$('#zPdf');if(pd)pd.onclick=e=>busy(e.target,'PDF wird erstellt …',async()=>{await lib(H2P);const el=$('#zPaper'),fn=(m.name||'Lernzettel').replace(/[\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim().slice(0,80)+' - Lernzettel.pdf';
+   await html2pdf().set({margin:[10,8,12,8],filename:fn,image:{type:'jpeg',quality:.92},html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff',windowWidth:900},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:['css','legacy'],avoid:['h3','.zdef','.zmerke','.zbsp','.zerkl','li','.zsub','.zhead']}}).from(el).save();status('PDF gespeichert: '+fn)});
   const pr=$('#zPrint');if(pr)pr.onclick=()=>{try{window.print()}catch(e){status('Drucken geht in dieser Ansicht nicht.')}}};
  await draw();scrollTo(0,0)}
 
 // ---------- Navigation ----------
 function route(){if(location.hash==='#zettel'&&!S.zettel){location.hash='unterlagen';return}const v=['unterlagen','karten','quiz','erklaeren','einstellungen','zettel'].includes(location.hash.slice(1))?location.hash.slice(1):'unterlagen';
- document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===v))}
+ document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));document.body.classList.toggle('zmode',v==='zettel');document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===v))}
 function renderAll(){const el=$('#aiState');if(el)el.textContent=aiLabel();renderMats();renderKarten();renderQuiz();renderChat();renderSrc();route()}
 addEventListener('hashchange',route);
 route();renderMats();renderChat();
