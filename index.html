@@ -249,10 +249,22 @@ async function ocrAny(blob,label){if(await canAiImg())return ocr(blob);
 async function canAiImg(){try{return !!(S.ai&&(await S.ai.limits?.())?.images)}catch(e){return false}}
 async function shrink(blob){try{const b=await createImageBitmap(blob);const k=Math.min(1,1600/Math.max(b.width,b.height));const c=document.createElement('canvas');c.width=b.width*k;c.height=b.height*k;c.getContext('2d').drawImage(b,0,0,c.width,c.height);return await new Promise(r=>c.toBlob(r,'image/jpeg',.85))}catch(e){return blob}}
 async function ocr(blob){const r=await S.ai('Schreibe den gesamten Text auf diesem Bild (Folie, Mitschrift oder Buchseite aus der Physiotherapie-Ausbildung) vollständig auf Deutsch ab. Beschreibe Abbildungen kurz in [eckigen Klammern]. Gib nur den Inhalt aus, keinen Kommentar.',{images:[await shrink(blob)],modelTier:'quick'});return r.text}
+// PDF-Text sauber zusammensetzen: Schatten-Doppeltext entfernen, Wortteile ohne Lücke zusammenfügen
+function pdfPage(items){const seen=[];let o='',p=null;
+ for(const it of items){const s=it.str||'',x=it.transform[4],y=it.transform[5],h=Math.abs(it.transform[3])||Math.abs(it.transform[0])||10;
+  if(s.trim()){if(seen.some(q=>q.s===s&&Math.abs(q.x-x)<h*.6&&Math.abs(q.y-y)<h*.6))continue;seen.push({s,x,y})}
+  if(p){if(Math.abs(p.y-y)>p.h*.5)o=o.replace(/[ \t]+$/,'')+'\n';else{const gap=x-p.end;if(gap>p.h*.15&&!/\s$/.test(o)&&!/^\s/.test(s))o+=' '}}
+  o+=s;if(it.hasEOL){o=o.replace(/[ \t]+$/,'')+'\n';p=null}else p={y,h,end:x+(it.width||0)}}
+ return o.replace(/[ \t]{2,}/g,' ').replace(/\n{3,}/g,'\n\n').trim()}
+// Kopf-/Fußzeilen und Seitenzahlen entfernen, die auf vielen Seiten gleich sind
+function pdfClean(pages){const key=l=>l.trim().replace(/\d+/g,'#').toLowerCase(),cnt={};
+ for(const pg of pages)for(const k of new Set(pg.split('\n').map(key)))if(k)cnt[k]=(cnt[k]||0)+1;
+ const lim=Math.max(4,pages.length*.4);
+ return pages.map((pg,i)=>'[Seite '+(i+1)+']\n'+pg.split('\n').filter(l=>{const k=key(l);return k&&!/^#$|^seite #|^# ?\/ ?#$/.test(k)&&!(cnt[k]>=lim&&pages.length>=4)}).join('\n')).join('\n\n')}
 async function pdfText(f,prog){await lib(PDFJS);const P=window.pdfjsLib;P.GlobalWorkerOptions.workerSrc=PDFW;
  const doc=await P.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise;const out=[];
- for(let i=1;i<=doc.numPages;i++){const tc=await(await doc.getPage(i)).getTextContent();out.push('[Seite '+i+']\n'+tc.items.map(x=>x.str+(x.hasEOL?'\n':' ')).join(''));prog(i/doc.numPages)}
- let t=out.join('\n\n');
+ for(let i=1;i<=doc.numPages;i++){const tc=await(await doc.getPage(i)).getTextContent();out.push(pdfPage(tc.items));prog(i/doc.numPages)}
+ let t=pdfClean(out);
  if(t.replace(/\[Seite \d+\]|\s/g,'').length<doc.numPages*40){ // eingescannt
   const n=Math.min(doc.numPages,20),o2=[];
   for(let i=1;i<=n;i++){status('Gescannte PDF: lese Seite '+i+' von '+n+' …');const pg=await doc.getPage(i);const v=pg.getViewport({scale:1.6});const c=document.createElement('canvas');c.width=v.width;c.height=v.height;await pg.render({canvasContext:c.getContext('2d'),viewport:v}).promise;const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));o2.push('[Seite '+i+']\n'+await ocrAny(b,'Seite '+i));prog(i/n)}
