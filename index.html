@@ -87,6 +87,7 @@ dialog::backdrop{background:#0008}
 .zsub{font:700 14px Inter;color:var(--pet);margin:14px 0 2px;padding-top:8px;border-top:1px solid var(--line)}:root[data-theme=dark] .zsub{color:#8fd8e8}
 .zchk{display:inline-block;font:600 11px Inter;background:light-dark(#fff4e5,#3a2a12);color:light-dark(#9a5b00,#ffc46b);border-radius:999px;padding:1px 8px;margin-left:6px;vertical-align:middle}
 body.zmode .top,body.zmode nav{display:none!important}body.zmode main{padding-top:0}
+.instbar{display:flex;gap:12px;align-items:center;border:2px solid var(--co)}
 .ztool{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;padding:10px 4px;background:var(--bg);border-bottom:1px solid var(--line);margin-bottom:6px}
 .zdesk{background:light-dark(#dfe5e8,#111618);margin:0 -16px;padding:18px 12px 40px;min-height:90vh}
 .paper{color-scheme:light;background:#fff;color:#1d2b30;max-width:820px;margin:0 auto;padding:36px 40px;box-shadow:0 6px 28px rgba(0,0,0,.18);border-radius:6px}
@@ -114,6 +115,7 @@ body.zmode .top,body.zmode nav{display:none!important}body.zmode main{padding-to
 <main>
  <div id="status" class="note" hidden></div>
  <section class="view" id="v-unterlagen">
+  <div class="card instbar" id="instBar" hidden><div style="font-size:30px">📲</div><div style="flex:1"><b>Als App auf dein Gerät holen</b><p class="mute small" id="instTxt" style="margin:2px 0 0"></p></div><button id="instGo" hidden>Installieren</button><button class="ghost" id="instX" aria-label="Ausblenden">✕</button></div>
   <div class="drop" id="drop" tabindex="0" role="button" aria-label="Dateien hochladen">
    <svg viewBox="0 0 120 170" aria-hidden="true"><defs><linearGradient id="vg" x1="0" x2="1"><stop offset="0" stop-color="#ff8a6e"/><stop offset="1" stop-color="#ff6b4a"/></linearGradient></defs><g id="spine"></g></svg>
    <div><h2>Unterlagen hier ablegen</h2>
@@ -397,8 +399,16 @@ $('#bkOut').onclick=async()=>{const o={app:'physio-lernraum',v:1,at:Date.now()};
 $('#bkIn').onclick=()=>$('#bkFile').click();
 $('#bkFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const o=JSON.parse(await f.text());if(o.app!=='physio-lernraum')throw 0;let n=0;for(const c of['mats','chunks','decks','notes'])for(const v of o[c]||[]){if(v&&v.id){await S.store.set(c,v.id,v);n++}}
  $('#bkInfo').textContent='Sicherung geladen: '+(o.mats||[]).length+' Unterlagen, '+(o.decks||[]).length+' Stapel.';S.text={};load()}catch(err){$('#bkInfo').textContent='Das ist keine gültige Sicherungsdatei.'}};
-let instEv=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();instEv=e;$('#instBtn').hidden=false});
-$('#instBtn').onclick=async()=>{if(instEv){instEv.prompt();instEv=null;$('#instBtn').hidden=true}};
+let instEv=null;const STANDALONE=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+const IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
+function instBar(){const b=$('#instBar');if(!b||STANDALONE||lsGet('pl_inst_x'))return b&&(b.hidden=true);
+ const safari=IOS&&!/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent);
+ $('#instTxt').innerHTML=instEv?'Dann startet sie wie eine normale App, auch ohne Internet.':IOS?(safari?'Unten auf <b>Teilen</b> (Quadrat mit Pfeil ⬆) tippen, dann <b>„Zum Home-Bildschirm“</b>.':'Öffne diese Seite in <b>Safari</b>, tippe auf <b>Teilen</b> ⬆ und dann <b>„Zum Home-Bildschirm“</b>.'):/Android/.test(navigator.userAgent)?'In Chrome oben rechts auf <b>⋮</b> tippen, dann <b>„App installieren“</b>.':'In Chrome oder Edge rechts in der Adresszeile auf das Installieren-Symbol klicken.';
+ $('#instGo').hidden=!instEv;b.hidden=false}
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();instEv=e;$('#instBtn').hidden=false;instBar()});
+addEventListener('appinstalled',()=>{instEv=null;lsSet('pl_inst_x','1');instBar();status('App installiert. Du findest sie jetzt bei deinen Apps.')});
+const doInst=async()=>{if(instEv){instEv.prompt();const r=await instEv.userChoice.catch(()=>null);instEv=null;$('#instBtn').hidden=true;if(r?.outcome==='accepted')lsSet('pl_inst_x','1');instBar()}};
+$('#instBtn').onclick=doInst;$('#instGo').onclick=doInst;$('#instX').onclick=()=>{lsSet('pl_inst_x','1');instBar()};instBar();
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 // ---------- KI-Helfer ----------
@@ -742,7 +752,9 @@ async function openZettel(id){S.zettel=id;location.hash='zettel';const m=S.mats.
   $('#zBack').onclick=()=>{S.zettel=null;location.hash='unterlagen'};
   const mk=$('#zMake')||$('#zRe');if(mk)mk.onclick=e=>busy(e.target,'Erstelle …',async()=>{n=await makeNote(m,e.target);status('');await draw()});
   const pd=$('#zPdf');if(pd)pd.onclick=e=>busy(e.target,'PDF wird erstellt …',async()=>{await lib(H2P);const el=$('#zPaper'),fn=(m.name||'Lernzettel').replace(/[\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim().slice(0,80)+' - Lernzettel.pdf';
-   await html2pdf().set({margin:[10,8,12,8],filename:fn,image:{type:'jpeg',quality:.92},html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff',windowWidth:900},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:['css','legacy'],avoid:['h3','.zdef','.zmerke','.zbsp','.zerkl','li','.zsub','.zhead']}}).from(el).save();status('PDF gespeichert: '+fn)});
+   const _b=await html2pdf().set({margin:[10,8,12,8],filename:fn,image:{type:'jpeg',quality:.92},html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff',windowWidth:900},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:['css','legacy'],avoid:['h3','.zdef','.zmerke','.zbsp','.zerkl','li','.zsub','.zhead']}}).from(el).outputPdf('blob');const blob=_b.type?_b:new Blob([_b],{type:'application/pdf'}),file=new File([blob],fn,{type:'application/pdf'});
+   if(IS_MOBILE&&navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file],title:fn});status('PDF bereit.');return}catch(err){if(err.name==='AbortError')return}}
+   const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=fn;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);status('PDF gespeichert: '+fn+' (im Download-Ordner)')});
   const pr=$('#zPrint');if(pr)pr.onclick=()=>{try{window.print()}catch(e){status('Drucken geht in dieser Ansicht nicht.')}}};
  await draw();scrollTo(0,0)}
 
