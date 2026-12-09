@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0f4c5c"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Physio-Lernraum"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>Physio-Lernraum</title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0f4c5c"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Physio-Learn"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Physio-Learn</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Inter:wght@400;500;600&family=Kalam:wght@400;700&family=Patrick+Hand&display=swap" rel="stylesheet">
 <style>
 /* VOICE: freundlich, ruhig, klar wie ein gutes Lehrbuch der Physiotherapie
@@ -130,7 +130,7 @@ body.zmode .top,body.zmode nav{display:none!important}body.zmode main{padding-to
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
 <header class="top">
- <h1>Physio-Lernraum</h1>
+ <h1>Physio-Learn</h1>
  <p>Für die Physiotherapie-Ausbildung: Unterlagen hochladen, Karteikarten lernen, Quiz machen, sich Themen erklären lassen.</p>
  <nav id="nav">
   <a href="#unterlagen" data-v="unterlagen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h10l6 6v10H4z"/><path d="M14 4v6h6"/></svg>Unterlagen</a>
@@ -591,7 +591,7 @@ const doInst=async()=>{if(instEv){instEv.prompt();const r=await instEv.userChoic
 $('#instBtn').onclick=doInst;$('#instGo').onclick=doInst;$('#instX').onclick=()=>{lsSet('pl_inst_x','1');instBar()};instBar();
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 // Update-Hinweis: läuft eine ältere Version (z. B. installierte App lange offen), Knopf zum Neuladen zeigen
-const APP_V='physio-lernraum-v66';
+const APP_V='physio-lernraum-v67';
 async function chkUpd(){try{const t=await(await fetch('sw.js',{cache:'no-store'})).text();const v=(t.match(/physio-lernraum-v\d+/)||[])[0];if(v&&v!==APP_V&&+v.split('-v')[1]>+APP_V.split('-v')[1]){let b=document.getElementById('updBar');if(!b){b=document.createElement('div');b.id='updBar';b.className='updbar';b.innerHTML='<span>Es gibt eine neue Version der App.</span><button id="updGo">Jetzt aktualisieren</button>';document.body.appendChild(b);b.querySelector('#updGo').onclick=async()=>{if(S.busy&&!confirm('Die KI arbeitet gerade. Trotzdem jetzt aktualisieren?'))return;try{const r=await navigator.serviceWorker?.getRegistration();await r?.update()}catch(e){}location.reload()}}}}catch(e){}}
 setTimeout(chkUpd,4000);setInterval(chkUpd,5*60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)chkUpd()});
 

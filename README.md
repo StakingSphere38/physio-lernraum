@@ -1,4 +1,4 @@
-# Physio-Lernraum
+# Physio-Learn
 
 Kostenlose Lern-App (Web-App/PWA) für die Physiotherapie-Ausbildung: Unterlagen hochladen (PDF, PowerPoint, Word, Text), Karteikarten erstellen oder importieren, mit Wiederholungssystem lernen, Quiz und Erklärungen.
 
