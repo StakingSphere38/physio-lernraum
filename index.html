@@ -524,6 +524,8 @@ async function context(topic,max=S.ai?.ctx||60000,o={}){const ps=await pieces();
  return fmt(idx.sort((a,b)=>a-b).map(i=>ps[i]))}
 const ROLE='Du unterstützt Auszubildende an einer Berufsfachschule für Physiotherapie in Deutschland beim Lernen. Antworte auf Deutsch, fachlich korrekt (deutsche und lateinische Fachbegriffe), verständlich.';
 
+const qw=q=>new Set((q.toLowerCase().match(/[\p{L}\d-]{4,}/gu)||[]).filter(w=>!STOP.has(w)&&!/^(welche[rsnm]?|werden|wird|definiert|definiere|beschreibe|nenne|erkläre|betroffen|unterscheidet|unterscheiden)$/.test(w)).map(w=>w.slice(0,6)));
+const qsim=(a,b)=>{const A=qw(a),B=qw(b);if(!A.size||!B.size)return 0;let n=0;for(const w of A)if(B.has(w))n++;return n/(A.size+B.size-n)};
 async function gen(topic,n,mk,btn,ok=x=>x.q&&x.a){if(!S.ai)throw new Error(NOAI);const big=S.ai.ctx>=20000,per=big?n:4,out=[];let fails=0;const cur={cursor:Math.floor(Math.random()*1000)};
  const all=await selText(),norm=q=>q.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
  const tl=topic?[]:[...new Set(slides(all).map(x=>x.title).filter(t=>t&&t.length<70&&!/^(Gliederung|Inhalt|Agenda|Literatur|Quellen|Lernziele|Vielen Dank|Fragen)/i.test(t)))],foc=[];for(let i=0;i<tl.length;i+=3)foc.push(tl.slice(i,i+3));const fo0=Math.floor(Math.random()*Math.max(1,foc.length));
@@ -535,7 +537,7 @@ async function gen(topic,n,mk,btn,ok=x=>x.q&&x.a){if(!S.ai)throw new Error(NOAI)
    if(a.length&&(S.ai.kind!=='local'||['gross','pc','profi'].includes(lsGet('pl_lm')))){try{if(btn)btn.textContent='KI prüft die Karten …';const list=a.map((x,i)=>`${i+1}) F: ${x.q} | A: ${x.options?x.options[x.correct]:x.a}`).join('\n');
     const v=(await ask(`${ROLE}\n${GLOSSAR}\nPrüfe jede Lernkarte streng gegen das MATERIAL. FALSCH ist eine Karte nur, wenn die Antwort sachlich falsch ist (z. B. falscher Muskel, falscher Test, falsche Zahl, vertauschte Begriffe) oder nicht zur Frage passt. Andere Formulierungen als im Material sind OK. Antworte nur mit einer Zeile pro Karte: „Nummer: OK“ oder „Nummer: FALSCH“.\n\nMATERIAL:\n${ctx}\n\nKARTEN:\n${list}`,{max:200})).text;
     const bad=new Set([...v.matchAll(/(\d+)\s*[:).-]\s*\**\s*FALSCH/gi)].map(m=>+m[1]-1));console.info('Kartenprüfung: '+bad.size+' von '+a.length+' verworfen',[...bad].map(i=>a[i]&&a[i].q));if(bad.size<a.length)a=a.filter((x,i)=>!bad.has(i))}catch(e){if(/GPU|Grafik/i.test(e.message||''))throw e}}
-   for(const x of a){if(out.some(o=>norm(o.q)===norm(x.q)))continue;if(x.options&&x.options[x.correct]!=null){const sc=x.options.map(op=>factScore(String(op),all));if(sc[x.correct]<.5&&Math.max(...sc)>=.8)continue}out.push(x)}}catch(e){console.warn('Kartenrunde Fehler',e);const gpu=/Grafik/.test(e.message);if(gpu&&out.length){status(e.message+' Die ersten '+out.length+' sind fertig.');break}if(big||gpu||++fails>2)throw e}}
+   for(const x of a){if(out.some(o=>norm(o.q)===norm(x.q)||qsim(o.q,x.q)>=.7))continue;if(x.options&&x.options[x.correct]!=null){const sc=x.options.map(op=>factScore(String(op),all));if(sc[x.correct]<.5&&Math.max(...sc)>=.8)continue}out.push(x)}}catch(e){console.warn('Kartenrunde Fehler',e);const gpu=/Grafik/.test(e.message);if(gpu&&out.length){status(e.message+' Die ersten '+out.length+' sind fertig.');break}if(big||gpu||++fails>2)throw e}}
  if(!out.length)throw new Error('Die KI hat nichts Brauchbares geliefert. Bitte nochmal versuchen oder „Ohne KI“ nutzen.');return out.slice(0,n)}
 
 // ---------- Ohne KI: feste Regeln ----------
