@@ -518,9 +518,10 @@ $('#keyDel').onclick=()=>{lsSet('pl_key','');lsSet('pl_model','');setupAI()};
 
 // ---------- Sicherung ----------
 function dl(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
-$('#bkOut').onclick=async()=>{const o={app:'physio-lernraum',v:1,at:Date.now()};for(const c of['mats','chunks','decks','notes'])o[c]=await S.store.list(c);dl('physio-lernraum-sicherung-'+new Date().toLocaleDateString('de-DE').replace(/\./g,'-')+'.json',JSON.stringify(o),'application/json')};
+$('#bkOut').onclick=async()=>{const o={app:'physio-lernraum',v:1,at:Date.now()};for(const c of['mats','chunks','decks','notes'])o[c]=await S.store.list(c);o.quizzes=loadQuizzes();dl('physio-lernraum-sicherung-'+new Date().toLocaleDateString('de-DE').replace(/\./g,'-')+'.json',JSON.stringify(o),'application/json')};
 $('#bkIn').onclick=()=>$('#bkFile').click();
 $('#bkFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const o=JSON.parse(await f.text());if(o.app!=='physio-lernraum')throw 0;let n=0;for(const c of['mats','chunks','decks','notes'])for(const v of o[c]||[]){if(v&&v.id){await S.store.set(c,v.id,v);n++}}
+ if(Array.isArray(o.quizzes)&&o.quizzes.length){const have=loadQuizzes();localStorage.setItem('pl_quizzes',JSON.stringify([...o.quizzes,...have.filter(h=>!o.quizzes.some(q=>q.id===h.id))].slice(0,60)))}
  $('#bkInfo').textContent='Sicherung geladen: '+(o.mats||[]).length+' Unterlagen, '+(o.decks||[]).length+' Stapel.';S.text={};load()}catch(err){$('#bkInfo').textContent='Das ist keine gültige Sicherungsdatei.'}};
 let instEv=null;const STANDALONE=['standalone','fullscreen','minimal-ui','window-controls-overlay'].some(m=>matchMedia('(display-mode: '+m+')').matches)||navigator.standalone===true||document.referrer.startsWith('android-app://')||/[?&]app=1/.test(location.search)||sessionStorage.getItem('pl_app')==='1';if(STANDALONE)try{sessionStorage.setItem('pl_app','1')}catch(e){}
 const IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
@@ -534,7 +535,7 @@ const doInst=async()=>{if(instEv){instEv.prompt();const r=await instEv.userChoic
 $('#instBtn').onclick=doInst;$('#instGo').onclick=doInst;$('#instX').onclick=()=>{lsSet('pl_inst_x','1');instBar()};instBar();
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 // Update-Hinweis: läuft eine ältere Version (z. B. installierte App lange offen), Knopf zum Neuladen zeigen
-const APP_V='physio-lernraum-v62';
+const APP_V='physio-lernraum-v63';
 async function chkUpd(){try{const t=await(await fetch('sw.js',{cache:'no-store'})).text();const v=(t.match(/physio-lernraum-v\d+/)||[])[0];if(v&&v!==APP_V&&+v.split('-v')[1]>+APP_V.split('-v')[1]){let b=document.getElementById('updBar');if(!b){b=document.createElement('div');b.id='updBar';b.className='updbar';b.innerHTML='<span>Es gibt eine neue Version der App.</span><button id="updGo">Jetzt aktualisieren</button>';document.body.appendChild(b);b.querySelector('#updGo').onclick=async()=>{if(S.busy&&!confirm('Die KI arbeitet gerade. Trotzdem jetzt aktualisieren?'))return;try{const r=await navigator.serviceWorker?.getRegistration();await r?.update()}catch(e){}location.reload()}}}}catch(e){}}
 setTimeout(chkUpd,4000);setInterval(chkUpd,5*60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)chkUpd()});
 
@@ -850,16 +851,21 @@ document.addEventListener('keydown',e=>{if(!S.study||!$('#v-karten').classList.c
  if(e.key===' '){e.preventDefault();S.study.flip=!S.study.flip;renderStudy()}else if(S.study.flip&&e.key==='1')grade(false);else if(S.study.flip&&e.key==='2')grade(true)});
 
 // ---------- Quiz ----------
+// Gespeicherte Quizze (auf dem Gerät): später weitermachen, Ergebnis behalten, wiederholen, löschen
+const loadQuizzes=()=>{try{return JSON.parse(localStorage.getItem('pl_quizzes')||'[]')}catch(e){return[]}};
+function saveQuiz(z){if(!z)return;const all=loadQuizzes().filter(x=>x.id!==z.id);z.upd=Date.now();all.unshift(z);try{localStorage.setItem('pl_quizzes',JSON.stringify(all.slice(0,60)))}catch(e){status('Quiz konnte nicht gespeichert werden (Speicher voll). Lösch ein paar alte Quizze.')}}
+const qMax=z=>z.qs.length*(z.type==='mc'?1:3);
+function quizList(){const all=loadQuizzes();if(!all.length)return'';return`<h2 style="margin-top:28px">Meine Quizze</h2><div class="grid">${all.map(z=>{const done=z.i>=z.qs.length;return`<div class="card"><h3>${esc(z.name||'Quiz')}</h3><p class="mute" style="margin:0 0 12px">${z.type==='mc'?'Multiple Choice':'Offene Fragen'} · ${z.qs.length} Fragen · ${new Date(z.created||z.upd).toLocaleDateString('de-DE')}<br>${done?`<b>Ergebnis: ${z.score} von ${qMax(z)}${z.type==='mc'?' richtig':' Punkten'}</b>`:`<b style="color:var(--co)">Pausiert bei Frage ${z.i+1}</b>`}</p><div class="row">${done?'':`<button data-qres="${esc(z.id)}">Weitermachen</button>`}<button class="${done?'':'sec'}" data-qagain="${esc(z.id)}">Nochmal von vorn</button><button class="ghost" data-qdel="${esc(z.id)}">🗑 Löschen</button></div></div>`}).join('')}</div>`}
 function renderQuiz(){const B=$('#quizBox'),z=S.quiz;
  if(!z){B.innerHTML=`<h2>Quiz</h2><div class="card"><div class="src"></div>
   <div class="row" style="margin-top:12px"><div style="flex:2 1 200px"><label for="qTopic">Thema (optional)</label><input id="qTopic" placeholder="z. B. Kniegelenk"></div>
   <div style="flex:2 1 200px"><label for="qSrc">Quelle</label><select id="qSrc"><option value="ai">Ausgewählter Stoff, mit KI</option><option value="rule">Ausgewählter Stoff, ohne KI</option>${S.decks.map(d=>`<option value="d:${esc(d.id)}">Stapel: ${esc(d.name)}</option>`).join('')}</select></div>
   <div style="flex:1 1 140px"><label for="qType">Art</label><select id="qType"><option value="mc">Multiple Choice</option><option value="open">Offene Prüfungsfragen</option></select></div>
   <div style="flex:1 1 90px"><label for="qN">Fragen</label><select id="qN"><option>5</option><option selected>10</option><option>15</option></select></div></div>
-  <button id="qGo" style="margin-top:12px;width:100%">Quiz starten</button><p class="mute small">${S.ai?'Offene Fragen und „mit KI“ nutzen die KI. Quiz aus einem Stapel geht immer ohne KI.':'Ohne eingerichtete KI: Quelle „ohne KI“ oder einen Stapel wählen. Die KI lädst du unter <a href="#einstellungen">Mehr</a>.'}</p></div>`;renderSrc();return}
+  <button id="qGo" style="margin-top:12px;width:100%">Quiz starten</button><p class="mute small">${S.ai?'Offene Fragen und „mit KI“ nutzen die KI. Quiz aus einem Stapel geht immer ohne KI.':'Ohne eingerichtete KI: Quelle „ohne KI“ oder einen Stapel wählen. Die KI lädst du unter <a href="#einstellungen">Mehr</a>.'}</p></div>`+quizList();renderSrc();return}
  const q=z.qs[z.i];
- if(!q){B.innerHTML=`<div class="card" style="text-align:center;padding:40px"><h2>${z.type==='mc'?`${z.score} von ${z.qs.length} richtig`:`${z.score} von ${z.qs.length*3} Punkten`}</h2><p class="mute">${z.score/(z.qs.length*(z.type==='mc'?1:3))>=.8?'Stark! Das sitzt.':'Schau dir die Erklärungen nochmal an und versuch es erneut.'}</p><div class="row" style="justify-content:center"><button id="qNew">Neues Quiz</button></div></div>`;return}
- B.innerHTML=`<div class="row" style="justify-content:space-between"><button class="ghost" id="qEnd">← Beenden</button><span class="mute">Frage ${z.i+1} von ${z.qs.length}</span></div>
+ if(!q){B.innerHTML=`<div class="card" style="text-align:center;padding:40px"><h2>${z.type==='mc'?`${z.score} von ${z.qs.length} richtig`:`${z.score} von ${z.qs.length*3} Punkten`}</h2><p class="mute">${z.score/(z.qs.length*(z.type==='mc'?1:3))>=.8?'Stark! Das sitzt.':'Schau dir die Erklärungen nochmal an und versuch es erneut.'}</p><div class="row" style="justify-content:center"><button id="qAgain">Nochmal von vorn</button><button class="sec" id="qNew">Zur Übersicht</button></div><p class="mute small">Das Quiz und dein Ergebnis sind gespeichert.</p></div>`;return}
+ B.innerHTML=`<div class="row" style="justify-content:space-between"><button class="ghost" id="qEnd">← Pause (wird gespeichert)</button><span class="mute">Frage ${z.i+1} von ${z.qs.length}</span></div>
  <div class="prog" style="margin:8px 0 18px"><i style="width:${z.i/z.qs.length*100}%"></i></div>
  <div class="card"><h3 style="font-size:20px;line-height:1.35">${esc(q.q)}</h3>
  ${z.type==='mc'?(q.options||[]).map((o,i)=>`<button class="opt${q.pick!=null?(i===q.correct?' right':i===q.pick?' wrong':''):''}" data-pick="${i}" ${q.pick!=null?'disabled':''}>${esc(o)}</button>`).join('')
@@ -877,13 +883,19 @@ $('#quizBox').addEventListener('click',async e=>{const t=e.target,z=S.quiz;
     if(S.ai.kind==='local'){const keep=[];for(const [i,q] of qs.entries()){t.textContent=`Prüfe Antworten … ${i+1} von ${qs.length}`;try{const ctx=await context(q.q+' '+q.options.join(' '),1500);
       const v=(await ask(`${ROLE}\nMATERIAL:\n${ctx}\n\nFrage: ${q.q}\n${q.options.map((o,j)=>'ABCD'[j]+') '+o).join('\n')}\nWelche Antwort ist laut Material richtig? Antworte nur mit dem Buchstaben.`,{max:5})).text.trim().toUpperCase().match(/[A-D]/);
       if(!v||'ABCD'.indexOf(v[0])===q.correct)keep.push(q)}catch(e){if(/Grafik/.test(e.message))throw e;keep.push(q)}}if(keep.length)qs=keep}if(!qs.length)throw new Error('Die KI hat keine brauchbaren Fragen geliefert. Bitte nochmal versuchen.')}}
-  status('');S.quiz={type,qs,i:0,score:0};renderQuiz()});
- const p=t.closest('[data-pick]');if(p&&z){const q=z.qs[z.i];q.pick=+p.dataset.pick;if(q.pick===q.correct)z.score++;renderQuiz()}
+  const nm=topic||(src.startsWith('d:')?S.decks.find(d=>d.id===src.slice(2))?.name:S.mats.filter(m=>S.sel.has(m.id)).map(m=>m.name).slice(0,2).join(', '))||'Quiz';
+  status('');S.quiz={id:uid(),name:nm,created:Date.now(),type,qs,i:0,score:0};saveQuiz(S.quiz);renderQuiz()});
+ const p=t.closest('[data-pick]');if(p&&z){const q=z.qs[z.i];q.pick=+p.dataset.pick;if(q.pick===q.correct)z.score++;saveQuiz(z);renderQuiz()}
  if(t.id==='qCheck')busy(t,'Prüfe …',async()=>{const q=z.qs[z.i];q.ans=$('#qAns').value.trim();if(!q.ans)throw new Error('Bitte erst eine Antwort schreiben.');
   const gr=(await ask(`${ROLE}\nBewerte die Antwort freundlich und ehrlich mit 0 bis 3 Punkten (3 = vollständig und korrekt). Nenne kurz, was gut war und was fehlt.\nFrage: ${q.q}\nMusterantwort: ${q.model}\nAntwort der lernenden Person: ${q.ans}\nAntworte NUR in diesem Format:\nPunkte: Zahl von 0 bis 3\nFeedback: kurzes Feedback`)).text;q.res={punkte:+((gr.match(/Punkte\s*:\s*(\d)/i)||[0,0])[1]),feedback:(gr.match(/Feedback\s*:\s*([\s\S]+)/i)||[0,gr])[1].trim()};
-  q.res.punkte=Math.max(0,Math.min(3,+q.res.punkte||0));z.score+=q.res.punkte;status('');renderQuiz()});
- if(t.id==='qNext'){z.i++;renderQuiz()}
- if(t.id==='qEnd'||t.id==='qNew'){S.quiz=null;renderQuiz()}});
+  q.res.punkte=Math.max(0,Math.min(3,+q.res.punkte||0));z.score+=q.res.punkte;saveQuiz(z);status('');renderQuiz()});
+ if(t.id==='qNext'){z.i++;saveQuiz(z);renderQuiz()}
+ if(t.id==='qEnd'||t.id==='qNew'){if(z)saveQuiz(z);S.quiz=null;renderQuiz()}
+ const again=z=>{z.qs.forEach(q=>{delete q.pick;delete q.res;delete q.ans});z.i=0;z.score=0;saveQuiz(z);S.quiz=z;renderQuiz();scrollTo(0,0)};
+ if(t.id==='qAgain'&&z)again(z);
+ const rs=t.closest('[data-qres]');if(rs){S.quiz=loadQuizzes().find(x=>x.id===rs.dataset.qres)||null;renderQuiz();scrollTo(0,0)}
+ const ag=t.closest('[data-qagain]');if(ag){const x=loadQuizzes().find(x=>x.id===ag.dataset.qagain);if(x)again(x)}
+ const qd=t.closest('[data-qdel]');if(qd){const x=loadQuizzes().find(x=>x.id===qd.dataset.qdel);if(!x)return;dlg(`<h3>Quiz „${esc(x.name||'Quiz')}“ löschen?</h3><p>Die ${x.qs.length} Fragen und dein Ergebnis gehen verloren.</p><div class="row"><button class="co" id="ok">Löschen</button><button class="sec" data-close>Abbrechen</button></div>`);$('#ok').onclick=()=>{closeDlg();localStorage.setItem('pl_quizzes',JSON.stringify(loadQuizzes().filter(y=>y.id!==x.id)));status('Quiz gelöscht.');renderQuiz()}}});
 
 // ---------- Erklären ----------
 const QUICK=[['Einfach erklärt','Erkläre mir die wichtigsten Inhalte aus meinem Stoff ganz einfach, wie für den ersten Ausbildungstag.'],['Zusammenfassung','Fasse meinen Stoff als Lernzettel mit den wichtigsten Punkten zusammen.'],['Eselsbrücken','Gib mir Eselsbrücken für die schwierigsten Fakten aus meinem Stoff.'],['Praxisbeispiel','Zeig mir an einem Patientenbeispiel aus der Physio-Praxis, wofür ich diesen Stoff brauche.'],['Prüf mich mündlich','Stell mir eine mündliche Prüfungsfrage zu meinem Stoff und warte auf meine Antwort.']];
