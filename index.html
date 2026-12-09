@@ -255,8 +255,23 @@ function slideXml(xml){const d=new DOMParser().parseFromString(xml,'application/
   if(n==='p:sp'){for(const p of el.getElementsByTagName('a:p')){const t=txt(p);if(!t)continue;const lvl=+(p.getElementsByTagName('a:pPr')[0]?.getAttribute('lvl')||0);out.push(lvl>0?'- '+t:t)}}
   else if(n==='a:tbl'){const rows=[...el.getElementsByTagName('a:tr')].map(r=>[...r.getElementsByTagName('a:tc')].map(txt));if(!rows.length)continue;
    const head=rows.length>2?rows[0]:null,body=head?rows.slice(1):rows;
-   for(const r of body){const c=r.filter(Boolean);if(!c.length)continue;if(head&&r.length>2)out.push(r[0]+' – '+r.slice(1).map((v,j)=>v?(head[j+1]?head[j+1]+': '+v:v):'').filter(Boolean).join('; '));else if(head&&r.length===2)out.push(r[0]+': '+r[1]);else out.push(c.join(' – '))}}}
+   out.push(...tblRows(rows))}}
  return out.join('\n')}
+function tblRows(rows){const out=[],head=rows.length>2?rows[0]:null,body=head?rows.slice(1):rows;
+ for(const r of body){const c=r.filter(Boolean);if(!c.length)continue;if(head&&r.length>2)out.push(r[0]+' – '+r.slice(1).map((v,j)=>v?(head[j+1]?head[j+1]+': '+v:v):'').filter(Boolean).join('; '));else if(head&&r.length===2)out.push(r[0]+': '+r[1]);else out.push(c.join(' – '))}return out}
+function docxXml(xml){const d=new DOMParser().parseFromString(xml,'application/xml'),W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+ const kids=(e,n)=>[...e.childNodes].filter(x=>x.localName===n),deep=(e,n)=>[...e.getElementsByTagNameNS(W,n)];
+ const ptxt=p=>deep(p,'t').map(x=>x.textContent).join('').replace(/\s+/g,' ').trim();
+ const body=deep(d,'body')[0];if(!body)return'';const secs=[];let cur=null,nh=0;const add=l=>{if(!cur){cur=[];secs.push(cur)}cur.push(l)};
+ for(const el of body.childNodes){const n=el.localName;
+  if(n==='p'){const t=ptxt(el);if(!t)continue;const pr=kids(el,'pPr')[0],st=pr&&kids(pr,'pStyle')[0]?.getAttributeNS(W,'val')||'',ol=pr&&kids(pr,'outlineLvl')[0];
+   const runs=deep(el,'r').filter(r=>ptxt(r)),bold=runs.length&&runs.every(r=>{const b=deep(r,'b')[0];return b&&b.getAttributeNS(W,'val')!=='0'&&b.getAttributeNS(W,'val')!=='false'});
+   const head=/heading|berschrift|^title$|^titel$|^subtitle$/i.test(st)||!!ol||(bold&&t.length<70&&!/[.,;]$/.test(t)&&!/^list/i.test(st));
+   if(head){nh++;cur=[t];secs.push(cur);continue}
+   const np=pr&&kids(pr,'numPr')[0],lv=np&&+(kids(np,'ilvl')[0]?.getAttributeNS(W,'val')||0);add((np&&lv>0)||/list.*[2-9]$/i.test(st)?'- '+t:t)}
+  else if(n==='tbl'){const rows=kids(el,'tr').map(r=>kids(r,'tc').map(ptxt));if(rows.length)tblRows(rows).forEach(add)}}
+ if(nh<2)return secs.map(s=>s.join('\n')).join('\n');
+ return secs.filter(s=>s.length).map((s,i)=>'[Folie '+(i+1)+']\n'+s.join('\n')).join('\n\n')}
 const paras=(xml,p,t)=>{const d=new DOMParser().parseFromString(xml,'application/xml');return[...d.getElementsByTagName(p)].map(e=>[...e.getElementsByTagName(t)].map(x=>x.textContent).join('')).filter(s=>s.trim()).join('\n')};
 const num=s=>+(s.match(/(\d+)\.xml/)||[0,0])[1];
 const H2P='https://cdn.jsdelivr.net/npm/html2pdf.js@0.14.0/dist/html2pdf.bundle.min.js';const TESS='https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';let tw=null;
@@ -296,22 +311,47 @@ async function canAiImg(){try{return !!(S.ai&&(await S.ai.limits?.())?.images)}c
 async function shrink(blob){try{const b=await createImageBitmap(blob);const k=Math.min(1,1600/Math.max(b.width,b.height));const c=document.createElement('canvas');c.width=b.width*k;c.height=b.height*k;c.getContext('2d').drawImage(b,0,0,c.width,c.height);return await new Promise(r=>c.toBlob(r,'image/jpeg',.85))}catch(e){return blob}}
 async function ocr(blob){const r=await S.ai('Schreibe den gesamten Text auf diesem Bild (Folie, Mitschrift oder Buchseite aus der Physiotherapie-Ausbildung) vollständig auf Deutsch ab. Beschreibe Abbildungen kurz in [eckigen Klammern]. Gib nur den Inhalt aus, keinen Kommentar.',{images:[await shrink(blob)],modelTier:'quick'});return r.text}
 // PDF-Text sauber zusammensetzen: Schatten-Doppeltext entfernen, Wortteile ohne Lücke zusammenfügen
-function pdfPage(items){const seen=[];let o='',p=null;
+// Tabellen mit umbrechenden Zellen (Word-PDF): Spalten über x-Position erkennen, Zeilen zu „a | b | c“ zusammensetzen
+function pdfGrid(items){const T=it=>(it.str||'').trim(),H=it=>Math.abs(it.transform[3])||10,X=it=>it.transform[4],Y=it=>it.transform[5];
+ const byY=new Map();items.forEach((it,i)=>{const k=Math.round(Y(it));if(!byY.has(k))byY.set(k,[]);byY.get(k).push(i)});
+ const ys=[...byY.keys()].sort((a,b)=>b-a),cand=[];
+ for(const y of ys){const ii=byY.get(y),txt=ii.filter(i=>T(items[i])),gap=ii.some(i=>!T(items[i])&&(items[i].width||0)>H(items[i])*1.6);
+  if(gap&&txt.length>=2)cand.push({y,xs:[...new Set(txt.map(i=>Math.round(X(items[i]))))].sort((a,b)=>a-b)})}
+ if(cand.length<3)return items;
+ const near=(a,b)=>Math.abs(a-b)<=4,groups=[];let g=null;
+ for(const c of cand){if(g&&near(c.xs[0],g.cols[0])&&c.xs.every(x=>g.cols.some(q=>near(q,x)))||g&&g.rows.length===1&&near(c.xs[0],g.cols[0])&&g.cols.every(x=>c.xs.some(q=>near(q,x)))){g.rows.push(c.y);for(const x of c.xs)if(!g.cols.some(q=>near(q,x)))g.cols.push(x);g.cols.sort((a,b)=>a-b)}else{g={cols:c.xs,rows:[c.y]};groups.push(g)}}
+ let out=items.slice(),drop=new Set(),ins=new Map();
+ for(const g of groups){if(g.rows.length<3||g.cols.length<2)continue;const h=H(items[byY.get(g.rows[0])[0]]),lo=g.rows[g.rows.length-1]-h*3.2;
+  const rowsTxt=g.rows.map(()=>g.cols.map(()=>[]));let first=null;
+  items.forEach((it,i)=>{const y=Y(it);if(y>g.rows[0]+h*.5||y<lo)return;const t=T(it);if(!t){if(Math.round(y)<=g.rows[0]&&y>=lo)drop.add(i);return}
+   let r=-1;for(let k=0;k<g.rows.length;k++)if(y<=g.rows[k]+h*.5)r=k;if(r<0)return;
+   if(r===g.rows.length-1&&y<g.rows[r]-h*3.2)return;
+   let c=-1;for(let k=0;k<g.cols.length;k++)if(X(it)>=g.cols[k]-4)c=k;if(c<0)return;
+   if(Math.round(y)!==g.rows[r]&&!g.cols.some(q=>near(q,X(it))))return;
+   rowsTxt[r][c].push(t);drop.add(i);if(first==null||i<first)first=i});
+  if(first==null)continue;const h0=items[first];
+  ins.set(first,rowsTxt.map((cs,k)=>({str:cs.map(x=>x.join(' ').replace(/\s+/g,' ')).join(' | '),transform:[1,0,0,h,g.cols[0],g.rows[k]],width:0,hasEOL:true})))}
+ if(!ins.size)return items;const res=[];items.forEach((it,i)=>{if(ins.has(i)){if(res.length)res.push({str:'',transform:it.transform,width:0,hasEOL:true});res.push(...ins.get(i))}if(!drop.has(i))res.push(it)});return res}
+function pdfPage(items,portrait){items=pdfGrid(items);const seen=[];let o='',p=null;const hw={};for(const it of items){const h=Math.round(Math.abs(it.transform[3])||0);if(h&&(it.str||'').trim())hw[h]=(hw[h]||0)+it.str.length}const body=+(Object.entries(hw).sort((a,b)=>b[1]-a[1])[0]||[0])[0];
  for(const it of items){const s=it.str||'',x=it.transform[4],y=it.transform[5],h=Math.abs(it.transform[3])||Math.abs(it.transform[0])||10;
+  if(portrait&&body&&s.trim()&&h>=body*1.12&&(!o||/\n$/.test(o)||p&&Math.abs(p.y-y)>p.h*.5))o=o.replace(/[ \t]+$/,'')+(o?'\n':'')+'\u0001';
   if(!s.trim()&&(it.width||0)>h*1.6&&p&&Math.abs(p.y-y)<=p.h*.5&&!/(^|\n)\s*[•▪◦●–-]?\s*$/.test(o)){o=o.replace(/[ \t]+$/,'')+' | ';p={y,h,end:x+(it.width||0)};continue}
   if(s.trim()){if(seen.some(q=>q.s===s&&Math.abs(q.x-x)<h*.6&&Math.abs(q.y-y)<h*.6))continue;seen.push({s,x,y})}
   if(p){if(Math.abs(p.y-y)>p.h*.5)o=o.replace(/[ \t]+$/,'')+'\n';else{const gap=x-p.end;if(gap>p.h*1.6&&o&&!/\s$/.test(o)&&!/(^|\n)\s*[•▪◦●–-]$/.test(o)){o+=' | '}else if((gap>p.h*.15||/[a-zäöüß]$/.test(o)&&/^[A-ZÄÖÜ]/.test(s))&&!/\s$/.test(o)&&!/^\s/.test(s))o+=' '}}
   o+=s;if(it.hasEOL){o=o.replace(/[ \t]+$/,'')+'\n';p=null}else p={y,h,end:x+(it.width||0)}}
- return o.replace(/[ \t]{2,}/g,' ').replace(/\n{3,}/g,'\n\n').trim()}
+ return o.replace(/\n\u0001\n/g,'\n').replace(/^[ \t]*[\uF0B7\uF0A7\uF076\uF0D8\uF0FC\uF0A8\uF0B2]\s*/gm,'• ').replace(/[ \t]{2,}/g,' ').replace(/\n{3,}/g,'\n\n').trim()}
 // Kopf-/Fußzeilen und Seitenzahlen entfernen, die auf vielen Seiten gleich sind
 function pdfClean(pages){const key=l=>l.trim().replace(/\d+/g,'#').toLowerCase(),cnt={};
  for(const pg of pages)for(const k of new Set(pg.split('\n').map(key)))if(k)cnt[k]=(cnt[k]||0)+1;
  const lim=Math.max(4,pages.length*.4);
  return pages.map((pg,i)=>'[Seite '+(i+1)+']\n'+pg.split('\n').filter(l=>{const k=key(l);return k&&!/^#$|^seite #|^# ?\/ ?#$/.test(k)&&!(cnt[k]>=lim&&pages.length>=4)}).join('\n')).join('\n\n')}
+// Hochformat-Dokumente (Word-PDF, Skript): an großen Überschriften in Abschnitte teilen, damit Lernzettel/Karten wie bei Folien entstehen
+function docSecs(t){return t.split(/\n\n(?=\[Seite \d+\]\n)/).map(b=>{const m=b.match(/^(\[Seite \d+\])\n([\s\S]*)$/);if(!m)return b.replace(/\u0001/g,'');const L=m[2].split('\n'),H=L.map((l,i)=>/^\u0001/.test(l)&&l.length<90?i:-1).filter(i=>i>0);
+ if(L.length<8||!H.length)return b.replace(/\u0001/g,'');const parts=[];let st=0;for(const i of [...H,L.length]){const seg=L.slice(st,i).map(l=>l.replace(/\u0001/g,'')).filter(l=>l.trim());if(seg.length)parts.push(m[1]+'\n'+seg.join('\n'));st=i}return parts.join('\n\n')}).join('\n\n')}
 async function pdfText(f,prog){await lib(PDFJS);const P=window.pdfjsLib;P.GlobalWorkerOptions.workerSrc=PDFW;
  const doc=await P.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise;const out=[];
- for(let i=1;i<=doc.numPages;i++){const tc=await(await doc.getPage(i)).getTextContent();{const ls=pdfPage(tc.items).split('\n').filter(l=>l.trim());pdfTable(ls);out.push(ls.join('\n'))}prog(i/doc.numPages)}
- let t=pdfClean(out);
+ for(let i=1;i<=doc.numPages;i++){const pg=await doc.getPage(i),tc=await pg.getTextContent(),vw=pg.view||[0,0,1,0];{const ls=pdfPage(tc.items,vw[3]-vw[1]>vw[2]-vw[0]).split('\n').filter(l=>l.trim());pdfTable(ls);out.push(ls.join('\n'))}prog(i/doc.numPages)}
+ let t=docSecs(pdfClean(out));
  if(t.replace(/\[Seite \d+\]|\s/g,'').length<doc.numPages*40){ // eingescannt
   const n=Math.min(doc.numPages,20),o2=[];
   for(let i=1;i<=n;i++){status('Gescannte PDF: lese Seite '+i+' von '+n+' …');const pg=await doc.getPage(i);const v=pg.getViewport({scale:1.6});const c=document.createElement('canvas');c.width=v.width;c.height=v.height;await pg.render({canvasContext:c.getContext('2d'),viewport:v}).promise;const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));o2.push('[Seite '+i+']\n'+await ocrAny(b,'Seite '+i));prog(i/n)}
@@ -322,7 +362,7 @@ async function pptxText(f){await lib(JSZIP);const z=await JSZip.loadAsync(f);
  for(const[i,n]of sl.entries()){let s='[Folie '+(i+1)+']\n'+slideXml(await z.file(n).async('string'));
   const rel=z.file('ppt/slides/_rels/slide'+num(n)+'.xml.rels');if(rel){const m=(await rel.async('string')).match(/Target="\.\.\/notesSlides\/(notesSlide\d+\.xml)"/);const nf=m&&z.file('ppt/notesSlides/'+m[1]);if(nf){const nt=paras(await nf.async('string'),'a:p','a:t').replace(/^\d+$/gm,'').trim();if(nt)s+='\nNotizen: '+nt}}
   out.push(s)}return out.join('\n\n')}
-async function docxText(f){await lib(JSZIP);const z=await JSZip.loadAsync(f);return paras(await z.file('word/document.xml').async('string'),'w:p','w:t')}
+async function docxText(f){await lib(JSZIP);const z=await JSZip.loadAsync(f),x=await z.file('word/document.xml').async('string');try{const t=docxXml(x);if(t.trim())return t}catch(e){console.warn(e)}return paras(x,'w:p','w:t')}
 async function extract(f,prog){const n=f.name.toLowerCase();
  if(/\.(txt|md|csv|tsv)$/.test(n))return f.text();
  if(n.endsWith('.pdf'))return pdfText(f,prog);
@@ -540,7 +580,7 @@ function defOf(l){l=strip(l);let m=l.match(/^([^:=]{3,60}?)\s*(?::|=)\s*(.{3,300
  if(m){const x=m[1].trim(),y=m[2].trim();if(/^\d|^(vgl|z\.B|bzw|Bsp|Beispiel|Hinweis|Achtung|Tipp|Quelle|Notizen|Seite|Folie|Fasertyp|Merke|Merksatz|Wichtig|Beachte|Info|Fazit|Zusammenfassung|Ziel|Lernziel|Frage|Antwort|Aufgabe)\b/i.test(x)||/^[a-zäöüß]/.test(x)&&x.split(' ').length<2||/[;]/.test(x))return null;
   if(/:/.test(y))return null;const w=x.split(' ');
   if(GENERIC.test(x))return y.length>=6?{gen:x,expl:y}:null;
-  if((w.length<=3||w.length<=5&&!w.slice(1).some(v=>/^[a-zäöüß]/.test(v)))&&y.length>=6)return{term:x,expl:y};if(x.length>15&&y.length<=60)return{q:x.replace(/[,(]$/,''),a:y}}
+  if((w.length<=3||w.length<=5&&!w.slice(1).some(v=>/^[a-zäöüß]/.test(v)))&&y.length>=6)return{term:x,expl:y};if(x.length>15&&y.length<=60&&!/^(Es|Er|Sie|Man|Dies|Das|Hier|Dabei|Dazu|Diese[rsm]?)\s+[a-zäöüß]/.test(x))return{q:x.replace(/[,(]$/,''),a:y}}
  m=l.match(/^((?:Der|Die|Das|Unter (?:der|dem|einer|einem)?\s*)?[A-ZÄÖÜ][^\s,]{2,40}(?:\s[^\s,]{2,25}){0,2}?)\s+(ist|sind|bezeichnet|nennt man|bedeutet|beschreibt|versteht man)\s+(.{12,})$/);
  if(m&&!BADDEF.test(m[3])&&!GENERIC.test(m[1])&&!/^(Es|Das|Dies|Er|Sie|Man|Hier|Dabei|Diese[rsm]?|Dadurch|Außerdem|Wichtig|Typisch|Häufig|Möglich|Entscheidend|Wesentlich|Besonders|Klar|Gut|Neu)$/i.test(m[1]))return{q:`Was ${/^sind$/i.test(m[2])?'sind':'ist'} ${m[1].replace(/^(Der|Die|Das)\s/,x=>x.toLowerCase())}?`,a:l};
  return null}
@@ -579,9 +619,9 @@ function parseKurz(t){const out={titel:'',lines:[]};for(let l of String(t||'').s
  out.lines=out.lines.map(x=>{x=x.replace(/\*\*\s*$/,'');if((x.match(/\*\*/g)||[]).length%2)x=x.replace(/\*\*(?!.*\*\*)/,'');let n=0;return x.replace(/\*\*([^*]+)\*\*/g,(a,b)=>++n<=2?a:b)}).filter(x=>!FLUFF.test(x.replace(/^(→|-|BSP:|MERKE:)\s*/,''))).slice(0,8);return out}
 const lineBody=l=>l.replace(/^(→|-|BSP:|MERKE:|DEF:)\s*/,'');
 // Kurzfassung einer Folienzeile für den Lernzettel ohne KI
-function kurz(l){let c=l;if(c.length>120){const k=c.slice(0,120).search(/[;:]\s|,\s(?=\S{6,})|\s[–-]\s/);c=k>=40?c.slice(0,k):c.split(/(?<=[.!?])\s/)[0];if(c.length>140)c=c.slice(0,c.lastIndexOf(' ',130))+' …'}return c}
+function kurz(l){let c=l;if(c.length>120){const k=c.slice(0,120).search(/[;:]\s|,\s(?=\S{6,})|\s[–-]\s/);c=k>=40?c.slice(0,k):splitS(c)[0];if(c.length>180)c=c.slice(0,c.lastIndexOf(" ",170))+" …"}return c}
 function markTerms(l,title){const ws=(title||'').match(/[A-Za-zÄÖÜäöüß-]{6,}/g)||[];if(/\*\*/.test(l)||!ws.length)return l;for(const w of ws){const st=w.slice(0,Math.max(6,w.length-3));const re=new RegExp('(^|[\\s(])('+st.replace(/[-]/g,'\\-')+'[A-Za-zÄÖÜäöüß-]*)','i');if(re.test(l))return l.replace(re,'$1**$2**')}return l}
-const splitS=t=>{const out=[];for(const p of String(t||'').split(/(?<=[.!?])\s+(?=[A-ZÄÖÜ„"(])/)){if(out.length&&/(?:^|[\s(])(ca|z|B|d|h|bzw|u|a|vgl|M|Mm|Nr|etc|ggf|evtl|inkl|max|min|s|o|Abb|bspw|sog|usw|Std|Min)\.$/i.test(out[out.length-1]))out[out.length-1]+=' '+p;else out.push(p)}return out};
+const splitS=t=>{const out=[];for(const p of String(t||'').split(/(?<=[.!?])\s+(?=[A-ZÄÖÜ„"(])/)){if(out.length&&/(?:^|[\s(])(ca|z|B|d|h|bzw|u|a|vgl|M|Mm|N|Nn|A|Aa|V|Vv|Lig|Ligg|Proc|Art|Tab|Nr|etc|ggf|evtl|inkl|max|min|s|o|Abb|bspw|sog|usw|Std|Min|lat|med|Dr|Prof|Jh|Jhd)\.$/i.test(out[out.length-1]))out[out.length-1]+=' '+p;else out.push(p)}return out};
 // Häufig verwechselte Fachkürzel: kleine Modelle raten sonst (z. B. „ST = schnell“)
 const GLOSSAR='Wichtige Fachkürzel (nicht verwechseln): ST, STO, SO = slow twitch = LANGSAME, ausdauernde Fasern (Typ I). FT, FTO, FTG, FF = fast twitch = SCHNELLE Fasern (Typ IIa/IIx). konzentrisch = Muskel wird kürzer, exzentrisch = Muskel wird länger, isometrisch = gleiche Länge. Agonist = Spieler, Antagonist = Gegenspieler. medial = zur Mitte, lateral = zur Seite. proximal = rumpfnah, distal = rumpffern. Flexion = Beugung, Extension = Streckung, Abduktion = Abspreizen, Adduktion = Heranführen. Innervation = Nervenversorgung. ATP = Energieträger, Ca²⁺ = Kalzium.';
 const FLUFF=/^(Das Material|Der Ausschnitt|Die Folien?|Diese (Informationen|Punkte|Folien|Aspekte))|Fachbegriffe\s*:|(ist|sind) (entscheidend|wichtig|relevant) für (die |den )?(Leistung|Ausbildung|Diagnostik|Physiotherapie|Physiotherapeuten|Therapie|Verständnis)|für Physiotherapeuten (ist das |sind diese )?(wichtig|relevant)/i;
@@ -819,6 +859,8 @@ async function makeNote(m,btn){const raw=await matText(m),src=/\[(Folie|Seite) \
   const out=['# '+m.name],seenL=new Set(),seenH=new Set();bl.forEach((b,k)=>{const r=res[k]||{lines:[]};let ls=r.lines||[];
    if(ls.filter(l=>!/^MERKE/.test(l)).length<2){const rn=ruleNote('',b.sl.map((s,i)=>`[Folie ${i+1}]\n`+(s.title?s.title+'\n':'')+s.lines.join('\n')).join('\n\n')).split('\n').filter(l=>l&&!/^#{1,2}\s/.test(l));ls=[...rn.slice(0,6),...ls.filter(l=>/^MERKE/.test(l))]}
    const aiTxt=ls.join(' ').toLowerCase().replace(/\*\*/g,''),miss=b.sl.length<2?[]:b.sl.filter(x=>x.title&&x.lines.length>=2&&factScore(x.lines.join(' '),aiTxt)<.4&&!/^(Gliederung|Inhalt|Literatur|Quellen|Lernziele)/i.test(x.title));
+   {const src=b.sl.map(x=>x.lines.join(' ')).join(' '),tw=[...new Set((src.match(/[A-Za-zÄÖÜäöüß]{7,}|\d+(?:[.,]\d+)?\s?[°%]/g)||[]).map(w=>w.toLowerCase().replace(/\s/g,'')))],aiN=aiTxt.replace(/\s/g,''),hit=tw.filter(w=>aiN.includes(w.slice(0,Math.max(6,w.length-3)))).length;
+    if(tw.length>=5&&hit/tw.length<.55){const rl=ruleNote('',b.sl.map((x,i)=>`[Folie ${i+1}]\n${x.title}\n${x.lines.join('\n')}`).join('\n\n')).split('\n').filter(l=>l&&!/^#{1,2}\s/.test(l));const mk=ls.filter(l=>/^MERKE:/i.test(l));if(rl.length>=2){ls=[...rl.slice(0,12),...mk];miss.length=0}}}
    const extra=miss.map(x=>({h:x.title,ls:ruleNote('',`[Folie 1]\n${x.title}\n${x.lines.join('\n')}`).split('\n').filter(l=>l&&!/^#{1,2}\s/.test(l)).slice(0,6)}));
    const key=l=>lineBody(l).toLowerCase().replace(/[^a-zäöüß0-9]/g,'').slice(0,60);const dup=ls.filter(l=>seenL.has(key(l))).length;ls=ls.filter(l=>!seenL.has(key(l)));
    const h=(r.titel||b.sl[0].title||'Abschnitt '+(k+1)),hk=h.toLowerCase().replace(/[^a-zäöüß]/g,'');const skip=!ls.length||dup>=2&&ls.length<2||seenH.has(hk)&&ls.length<3;
