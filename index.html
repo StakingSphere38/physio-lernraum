@@ -276,6 +276,30 @@ const paras=(xml,p,t)=>{const d=new DOMParser().parseFromString(xml,'application
 const num=s=>+(s.match(/(\d+)\.xml/)||[0,0])[1];
 const H2P='https://cdn.jsdelivr.net/npm/html2pdf.js@0.14.0/dist/html2pdf.bundle.min.js';const TESS='https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';let tw=null;
 const withTimeout=(p,ms,msg)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error(msg)),ms))]);
+// Gedruckte Folien/Plakate als Bild: Wörter mit Position lesen und in Spalten/Kästen ordnen (statt Zeile quer über alle Spalten)
+function layoutText(words){
+ const W=words.filter(w=>{const t=(w.t||'').trim(),al=(t.match(/[A-Za-zÄÖÜäöüß0-9]/g)||[]).length;return t&&w.y1-w.y0>4&&al>=1&&(al>=2||w.c>=75)&&(w.c>=70||w.c>=45&&/[A-Za-zÄÖÜäöüß]{3,}/.test(t))&&al>=t.length*.5});if(!W.length)return[];
+ const hsArr=W.map(w=>w.y1-w.y0).sort((a,b)=>a-b),hs=hsArr[hsArr.length>>1];
+ const gaps=(iv,g)=>{iv.sort((a,b)=>a[0]-b[0]);const res=[];let end=iv[0][1];for(const[a,b]of iv.slice(1)){if(a-end>=g)res.push([end,a]);end=Math.max(end,b)}return res};
+ const split=(ws,key0,key1,gs)=>{const bounds=gs.map(([a,b])=>(a+b)/2),parts=bounds.map(()=>[]).concat([[]]);for(const w of ws){const c=(w[key0]+w[key1])/2;let i=0;while(i<bounds.length&&c>=bounds[i])i++;parts[i].push(w)}return parts.filter(p=>p.length)};
+ const cut=(ws,d)=>{if(ws.length<=1||d>24)return[ws];const hg=gaps(ws.map(w=>[w.y0,w.y1]),hs*1.3),vg=gaps(ws.map(w=>[w.x0,w.x1]),hs*2.2);
+  const sv=Math.max(0,...vg.map(([a,b])=>b-a))/(hs*2.2),sh=Math.max(0,...hg.map(([a,b])=>b-a))/(hs*1.3);
+  let parts=null;if(vg.length&&sv*1.8>=sh)parts=split(ws,'x0','x1',vg);else if(hg.length)parts=split(ws,'y0','y1',hg);
+  if(!parts||parts.length<2)return[ws];return parts.flatMap(p=>cut(p,d+1))};
+ const lines=ws=>{const s=[...ws].sort((a,b)=>(a.y0+a.y1)-(b.y0+b.y1)),L=[];for(const w of s){const c=(w.y0+w.y1)/2,l=L[L.length-1];if(l&&Math.abs(c-l.c)<hs*.6){l.w.push(w)}else L.push({c,w:[w]})}
+  return L.map(l=>l.w.sort((a,b)=>a.x0-b.x0).map(w=>w.t).join(' '))};
+ const good=t=>{const toks=t.split(/\s+/).filter(x=>/[A-Za-zÄÖÜäöüß]{3,}/.test(x)&&(x.match(/[A-Za-zÄÖÜäöüß]/g)||[]).length>=x.length*.6);return toks.length>=2||toks.some(x=>x.length>=6)};
+ const tidy=t=>t.replace(/^[\s+*•«»·.,'‚“"_=—–>|\\/-]+(?=[A-ZÄÖÜa-zäöü0-9(])/,m=>/[+*•»·]/.test(m)?'- ':'').replace(/\s+[|\\]+\s*$/,'').replace(/\s{2,}/g,' ').trim();
+ return cut(W,0).map(r=>lines(r).map(tidy).filter(good)).filter(r=>r.length)}
+function layoutSecs(regs){const H=l=>l.length<70&&(/^\d+[.)]\s*[A-ZÄÖÜ]/.test(l)||(l.match(/[A-ZÄÖÜ]/g)||[]).length>=(l.match(/[A-Za-zÄÖÜäöüß]/g)||[]).length*.7&&(l.match(/[A-Za-zÄÖÜäöüß]/g)||[]).length>=6);
+ const secs=[];let cur=null;for(const r of regs){if(!cur||H(r[0])&&cur.length>1){cur=[];secs.push(cur)}cur.push(...r)}return secs}
+async function tessWorker(label){await lib(TESS);if(!tw){status('Texterkennung wird vorbereitet (einmalig ca. 15 MB) …');let fail=null;
+  tw=await withTimeout(Tesseract.createWorker('deu',1,{errorHandler:e=>{fail=e},logger:m=>{if(m.status==='recognizing text')status('Lese Text'+(label?' aus '+label:'')+' … '+Math.round((m.progress||0)*100)+' %')}}),120000,'Die Texterkennung konnte nicht geladen werden. Bitte Internetverbindung prüfen und nochmal versuchen.');if(fail)throw fail}return tw}
+async function posterSecs(src,label){try{const b=src instanceof HTMLCanvasElement?src:await createImageBitmap(src);const k=Math.min(3,Math.max(1,3200/b.width)),c=document.createElement('canvas');c.width=Math.round(b.width*k);c.height=Math.round(b.height*k);const g=c.getContext('2d');g.filter='grayscale(1) contrast(1.25)';g.drawImage(b,0,0,c.width,c.height);
+  const w=await tessWorker(label);const r=await withTimeout(w.recognize(c,{},{blocks:true,text:true}),240000,'Die Texterkennung hat zu lange gebraucht.');status('');
+  const words=[];for(const bl of r.data.blocks||[])for(const p of bl.paragraphs||[])for(const l of p.lines||[])for(const x of l.words||[])words.push({t:x.text,x0:x.bbox.x0,y0:x.bbox.y0,x1:x.bbox.x1,y1:x.bbox.y1,c:x.confidence});
+  const sure=words.filter(x=>x.c>=80&&/[A-Za-zÄÖÜäöüß]{4,}/.test(x.t)).length;if(sure<40||sure<words.length*.35)return null;
+  const secs=layoutSecs(layoutText(words));return secs.length?secs:null}catch(e){console.warn('Plakat-Erkennung',e);status('');return null}}
 async function tessOcr(blob,label){await lib(TESS);
  try{if(!tw){status('Texterkennung wird vorbereitet (einmalig ca. 15 MB) …');let fail=null;
    tw=await withTimeout(Tesseract.createWorker('deu',1,{errorHandler:e=>{fail=e},logger:m=>{if(m.status==='recognizing text')status('Lese Text'+(label?' aus '+label:'')+' … '+Math.round((m.progress||0)*100)+' %')}}),120000,'Die Texterkennung konnte nicht geladen werden. Bitte Internetverbindung prüfen und nochmal versuchen.');if(fail)throw fail}
@@ -354,7 +378,7 @@ async function pdfText(f,prog){await lib(PDFJS);const P=window.pdfjsLib;P.Global
  let t=docSecs(pdfClean(out));
  if(t.replace(/\[Seite \d+\]|\s/g,'').length<doc.numPages*40){ // eingescannt
   const n=Math.min(doc.numPages,20),o2=[];
-  for(let i=1;i<=n;i++){status('Gescannte PDF: lese Seite '+i+' von '+n+' …');const pg=await doc.getPage(i);const v=pg.getViewport({scale:1.6});const c=document.createElement('canvas');c.width=v.width;c.height=v.height;await pg.render({canvasContext:c.getContext('2d'),viewport:v}).promise;const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));o2.push('[Seite '+i+']\n'+await ocrAny(b,'Seite '+i));prog(i/n)}
+  for(let i=1;i<=n;i++){status('Gescannte PDF: lese Seite '+i+' von '+n+' …');const pg=await doc.getPage(i);const v=pg.getViewport({scale:Math.min(4,Math.max(1.6,3200/pg.getViewport({scale:1}).width))});const c=document.createElement('canvas');c.width=v.width;c.height=v.height;await pg.render({canvasContext:c.getContext('2d'),viewport:v}).promise;const ps=await posterSecs(c,'Seite '+i);if(ps){o2.push(ps.map(x=>'[Seite '+i+']\n%%plakat\n'+x.join('\n')).join('\n\n'))}else{const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));o2.push('[Seite '+i+']\n'+await ocrAny(b,'Seite '+i))}prog(i/n)}
   status('');t=o2.join('\n\n')}
  return t}
 async function pptxText(f){await lib(JSZIP);const z=await JSZip.loadAsync(f);
@@ -369,7 +393,7 @@ async function extract(f,prog){const n=f.name.toLowerCase();
  if(n.endsWith('.pptx'))return pptxText(f);
  if(n.endsWith('.docx'))return docxText(f);
  if(/\.(ppt|doc|key|pages)$/.test(n))throw new Error(f.name+': bitte als .pptx, .docx oder PDF speichern und neu hochladen.');
- if(f.type.startsWith('image/')||/\.(heic|heif)$/.test(n)){if(/heic|heif/.test(f.type+n))throw new Error(f.name+': iPhone-Fotos im HEIC-Format gehen noch nicht. Bitte in den iPhone-Einstellungen unter Kamera › Formate „Maximale Kompatibilität“ wählen oder das Foto als JPG teilen.');return ocrAny(f,f.name)}
+ if(f.type.startsWith('image/')||/\.(heic|heif)$/.test(n)){if(/heic|heif/.test(f.type+n))throw new Error(f.name+': iPhone-Fotos im HEIC-Format gehen noch nicht. Bitte in den iPhone-Einstellungen unter Kamera › Formate „Maximale Kompatibilität“ wählen oder das Foto als JPG teilen.');{const ps=await posterSecs(f,f.name);if(ps)return ps.map(x=>'[Seite 1]\n%%plakat\n'+x.join('\n')).join('\n\n')}return ocrAny(f,f.name)}
  throw new Error(f.name+': Dateityp wird nicht unterstützt.')}
 
 async function addMat(name,fach,text,kind){const id=uid(),parts=Math.max(1,Math.ceil(text.length/CHUNK));
@@ -564,8 +588,9 @@ function pdfTable(ls){const cells=l=>l.split(' | ').map(x=>x.trim());let i=0;
    if(rows.length&&rows.every(r=>r.length===h.length)){ls.splice(i,j-i,...rows.map(r=>r[0]+' – '+r.slice(1).map((v,k)=>h[k+1]+': '+v).join('; ')));i+=rows.length;continue}}
   i++}
  for(let k=0;k<ls.length;k++)ls[k]=ls[k].replace(/ \| /g,' ')}
-function slides(t){const pdf=/\[Seite \d+\]/.test(t)&&!/\[Folie \d+\]/.test(t);const raw=t.split(/\[(?:Folie|Seite) \d+\]\n?/).filter(b=>b.trim());const blocks=raw.length?raw:[t];const out=[],seen=new Set();
- for(const b of blocks){const ls0=b.split('\n').map(x=>x.trim()).filter(x=>x&&!/^Notizen:?$/.test(x)&&!/^\d{1,3}$/.test(x));if(!ls0.length)continue;
+function slides(t){const pdf=/\[Seite \d+\]/.test(t)&&!/\[Folie \d+\]/.test(t);const parts=t.split(/\[(?:Folie|Seite) (\d+)\]\n?/),raw=[],pgs=[];if(parts[0].trim()){raw.push(parts[0]);pgs.push(null)}for(let k=1;k<parts.length;k+=2)if((parts[k+1]||'').trim()){raw.push(parts[k+1]);pgs.push(+parts[k])}const blocks=raw.length?raw:[t];const out=[],seen=new Set();
+ for(const [bi,b] of blocks.entries()){const plak=/^\s*%%plakat/m.test(b);const ls0=b.split('\n').map(x=>x.trim()).filter(x=>x&&!/^%%plakat$/.test(x)&&!/^Notizen:?$/.test(x)&&!/^\d{1,3}$/.test(x));if(!ls0.length)continue;
+  {const tk=ls0.join(' ').split(/\s+/),okT=tk.filter(x=>/^[(„"]?[A-Za-zÄÖÜäöüß][A-Za-zäöüßÄÖÜ-]{2,}[,.:;)!?“"]?$/.test(x)).length;if(tk.length>=12&&okT<tk.length*.4)continue}
   const refs=ls0.filter(isRef).length,dates=ls0.filter(l=>/^\d{1,2}\.\d{1,2}\.(\d{2,4})?\s/.test(l)).length;
   if(refs>=2&&refs>=ls0.length*.4||/^Literatur/i.test(ls0[0])||/^Literatur$/i.test(ls0[ls0.length-1])&&refs>=1||dates>=3)continue;
   if(ls0.length<=7&&ls0.some(l=>/Universit|Klinik|Abt\.|Hochschule|Institut|Dozent|Referent|Vorlesung|Seminar|Schule für|Berufsfachschule|Fachschule|Akademie|Ausbildungsjahr|Semester|Kurs \d/.test(l))&&!ls0.some(l=>/:|•/.test(l)))continue;
@@ -576,9 +601,9 @@ function slides(t){const pdf=/\[Seite \d+\]/.test(t)&&!/\[Folie \d+\]/.test(t);c
   const prev=title&&out.slice(-4).find(o=>o.title.toLowerCase()===title.toLowerCase());
   if(prev){for(const l of lines)if(!prev.lines.includes(l)&&l.toLowerCase()!==title.toLowerCase())prev.lines.push(l);continue}
   if(!title&&lines.length<2)continue;
-  out.push({title,lines})}
+  out.push({title,lines,pg:plak?pgs[bi]??null:null})}
  return out.filter(s=>s.lines.length||/[:=]/.test(s.title))}
-const cleanText=t=>slides(t).map((s,i)=>'[Folie '+(i+1)+']\n'+[s.title,...s.lines].filter(Boolean).join('\n')).join('\n\n');
+const cleanText=(t,keep)=>slides(t).map((s,i)=>'[Folie '+(s.pg??i+1)+']\n'+(keep&&s.pg!=null?'%%plakat\n':'')+[s.title,...s.lines].filter(Boolean).join('\n')).join('\n\n');
 const strip=l=>l.replace(BUL,'').replace(/^[-–]\s*/,'').trim();
 const sents=t=>slides(t).flatMap(s=>s.lines.map(l=>strip(l).replace(/^(Merke|Wichtig|Achtung|Notizen|Hinweis)\s*:\s*/i,''))).flatMap(l=>l.split(/(?<=[.!?])\s+(?=[A-ZÄÖÜ])/)).map(x=>x.trim()).filter(x=>x.length>=25&&x.length<=350);
 const GENERIC=/^(Definition|Funktion|Funktionen|Folge|Folgen|Ziel|Ziele|Maßnahmen?|Bewegungen?|Ursprung|Ansatz|Innervation|Aufgabe|Aufgaben|Ursache|Ursachen|Symptome?|Therapie|Behandlung|Diagnose|Prognose|Merkmale?|Vorteile?|Nachteile?|Kennzeichen|Lage|Verlauf|Typisch|Wirkung|Indikation|Kontraindikation(en)?|Formen|Arten|Einteilung|Ablauf|Durchführung|Bedeutung|Beschreibung)$/i;
@@ -641,13 +666,13 @@ function ruleNote(name,t){const out=['# '+name],seen=new Set();let last='';
  for(const sl of slides(t)){const td=sl.title&&defOf(sl.title);let ls=slideLines(sl).filter(l=>{const k=l.toLowerCase().replace(/[^a-zäöüß0-9]/g,'');if(k.length<3||seen.has(k))return false;seen.add(k);return true});
   if(td&&td.term)ls.unshift('DEF: '+td.term+' = '+td.expl);if(!ls.length)continue;
   const shortList=ls.filter(l=>l.replace(/^\s*-\s*/,'').split(' ').length<=3).length>=ls.length*.7;ls=ls.slice(0,shortList?14:ls.some(l=>/^###/.test(l))?12:6).map((l,i)=>{if(/^(DEF|BSP|MERKE):/.test(l))return l.replace(/^(BSP|MERKE): (.*)$/,(a,b,c)=>b+': '+kurz(c));if(/^###\s/.test(l))return l;if(/\*\*[^*]+:\*\*.* · /.test(l))return l;const c=kurz(l.replace(/^\s*-\s*/,''));if(/:$/.test(c)&&c.length<60&&!/^\s{2}/.test(l))return'### '+c.slice(0,-1);return(i===0&&c.split(' ').length>=5?'→ ':'- ')+markTerms(c,sl.title)});
-  const h=sl.title||'Abschnitt';if(h!==last){out.push('## '+h);last=h}out.push(...ls)}
+  const h=sl.title||'Abschnitt';if(h!==last){if(sl.pg!=null)out.push('%%p '+sl.pg);out.push('## '+h);last=h}out.push(...ls)}
  return out.join('\n')}
 // Lernzettel aufteilen: nur Abschnitte, die thematisch zusammengehören, kommen auf einen Zettel (gleiches Fachwort im Titel), höchstens 3 pro Zettel
-function sheetify(text){const secs=[];let cur=null;for(const l of String(text).split('\n')){if(/^#\s/.test(l))continue;let m=l.match(/^##\s+(.+)/);if(m){cur=/^(Gliederung|Inhalt|Inhaltsverzeichnis|Agenda|Übersicht|Lernziele|Ziele der Stunde|Literatur|Quellen|Fragen\??|Vielen Dank.*|Danke.*)$/i.test(m[1].trim())?{h:'',ls:[],skip:1}:{h:m[1],ls:[]};if(!cur.skip)secs.push(cur);continue}if(cur&&l.trim())cur.ls.push(l)}
+function sheetify(text){const secs=[];let cur=null,pg=null;for(const l of String(text).split('\n')){if(/^#\s/.test(l))continue;{const pm=l.match(/^%%p (\d+)/);if(pm){pg=+pm[1];continue}}let m=l.match(/^##\s+(.+)/);if(m){cur=/^(Gliederung|Inhalt|Inhaltsverzeichnis|Agenda|Übersicht|Lernziele|Ziele der Stunde|Literatur|Quellen|Fragen\??|Vielen Dank.*|Danke.*)$/i.test(m[1].trim())?{h:'',ls:[],skip:1}:{h:m[1],ls:[],pg};pg=null;if(!cur.skip)secs.push(cur);continue}if(cur&&l.trim())cur.ls.push(l)}
  const tok=h=>new Set((h.toLowerCase().match(/[a-zäöüß]{7,}/g)||[]).filter(w=>!/^(grundlagen|allgemein|definition|einteilung|übersicht|ueberblick|bedeutung|aufgaben|funktion|vorteile|nachteile|unterschiede|beispiele?)$/.test(w)).map(w=>w.slice(0,8)));
- const sheets=[];for(const x of secs){const last=sheets[sheets.length-1],t=tok(x.h);const share=last&&[...t].some(w=>last.t.has(w));
-  if(last&&last.s.length<3&&(share||x.ls.length<=1&&last.s.length<2))last.s.push(x),t.forEach(w=>last.t.add(w));else sheets.push({s:[x],t})}
+ const sheets=[];for(const x of secs){const last=sheets[sheets.length-1],t=tok(x.h);const samePg=last&&x.pg!=null&&last.s[0].pg===x.pg,share=last&&(samePg||[...t].some(w=>last.t.has(w))&&!(x.pg!=null&&last.s[0].pg!=null&&secs.filter(y=>y.pg===x.pg).length>1));
+  if(last&&last.s.length<(samePg?4:3)&&(share||x.ls.length<=1&&last.s.length<2&&!(x.pg!=null&&last.s[0].pg!=null&&last.s[0].pg!==x.pg&&secs.filter(y=>y.pg===x.pg).length>1)))last.s.push(x),t.forEach(w=>last.t.add(w));else sheets.push({s:[x],t})}
  return sheets.map(sh=>{const title=sh.s.length>1?sh.s[0].h.replace(/\s+[-–]\s.*$|:\s.*$/,'').trim()||sh.s[0].h:sh.s[0].h;return['# '+title,...sh.s.flatMap(x=>sh.s.length>1||x.h!==title?['## '+x.h,...x.ls]:['## '+x.h,...x.ls])].join('\n')}).join('\n')}
 function splitSheets(text){const sh=[];let cur=null;for(const l of String(text||'').split('\n')){if(/^#\s/.test(l)){cur={title:l.slice(2).trim(),lines:[l]};sh.push(cur)}else{if(!cur){cur={title:'',lines:[]};sh.push(cur)}cur.lines.push(l)}}return sh.filter(x=>x.lines.some(l=>/^##\s/.test(l)||l.trim()&&!/^#/.test(l))).map(x=>({title:x.title,text:x.lines.join('\n'),heads:x.lines.filter(l=>/^##\s/.test(l)).map(l=>l.replace(/^##\s*/,''))}))}
 async function selText(){let t='';for(const id of S.sel){const m=S.mats.find(x=>x.id===id);if(m)t+='\n\n'+await matText(m)}return t}
@@ -837,7 +862,7 @@ const ZCOL=['#0f4c5c','#e0603f','#6a4bb6','#b7791f','#2b7a78','#b83280'];
 function factScore(t,src){const ws=(t.toLowerCase().replace(/\*\*|^(def|bsp|merke)\s*:/g,'').match(WRE)||[]).filter(w=>!STOP.has(w)&&w.length>=4);if(ws.length<2)return 1;const l=src.toLowerCase();return ws.filter(w=>l.includes(w.slice(0,Math.max(5,w.length-3)))).length/ws.length}
 const inl=t=>esc(t).replace(/\*\*(.+?)\*\*/g,'<mark>$1</mark>');
 const MZCOL=['#cfe0fa','#fde9a3','#f9d0e3','#cdeed9','#e3d6f7','#ffd9c2'];
-function renderNote(text,src){const secs=[];let cur=null,title='';
+function renderNote(text,src){text=String(text||'').replace(/^%%p \d+\n?/gm,'');const secs=[];let cur=null,title='';
  for(const raw of text.split('\n')){let l=raw.trim();if(!l)continue;let m;
   {const k=l.replace(/^[-•*]\s+(?=(DEF|BSP|MERKE|ERKL|Beispiel)\b)/i,'').replace(/^\*\*(DEF|BSP|MERKE|ERKL|Beispiel)\*\*/i,'$1').replace(/^\*\*(DEF|BSP|MERKE|ERKL|Beispiel)\s*:\s*\*\*/i,'$1:');if(/^(DEF|BSP|MERKE|ERKL|Beispiel)\s*:/i.test(k))l=k}
   if(m=l.match(/^#\s+(.+)/)){title=m[1];continue}
@@ -853,7 +878,7 @@ function renderNote(text,src){const secs=[];let cur=null,title='';
   else cur.it.push(`<p>${inl(l)}${chk}</p>`)}
  return{title,html:secs.filter(x=>x.it.length).map((x,i)=>`<section class="msec" style="--hl:${MZCOL[i%MZCOL.length]}"><h3><span>${i+1}. ${esc(x.h)}</span></h3>${x.it.join('').replace(/(<li>[\s\S]*?<\/li>)+/g,g=>{const n=(g.match(/<li>/g)||[]).length,long=g.split('</li>').some(x=>x.replace(/<[^>]+>/g,'').length>32||/zchk/.test(x));return(n>=6&&!long?'<ul class="zchips">':'<ul>')+g+'</ul>'})}</section>`).join('')}}
 const ZPROMPT=(ctx,part)=>`${ROLE}\nErstelle aus dem Unterrichtsmaterial unten einen übersichtlichen Lernzettel${part}. Benutze NUR diese Zeilenarten:\n## Überschrift eines Themenabschnitts\n- kurzer Stichpunkt, wichtige **Fachbegriffe** fett\nDEF: Begriff = kurze Erklärung in einem Satz\nBSP: kurzes Beispiel (nur wenn im Material eines steht)\nMERKE: der wichtigste Satz des Abschnitts\nRegeln: Übernimm die Aussagen möglichst wörtlich aus dem Material und kürze sie nur. Erfinde KEINE eigenen Definitionen oder Erklärungen: DEF nur, wenn das Material den Begriff erklärt. Lass nichts weg, was prüfungsrelevant ist. Fachbegriffe exakt aus dem Material übernehmen. Schreib DEF:, BSP: und MERKE: immer am Zeilenanfang, ohne Spiegelstrich und ohne Fettdruck. Keine Einleitung, kein Schlusssatz.\n\nMATERIAL:\n${ctx}`;
-async function makeNote(m,btn){const raw=await matText(m),src=/\[(Folie|Seite) \d+\]/.test(raw)?cleanText(raw)||raw:raw;let text;
+async function makeNote(m,btn){const raw=await matText(m),src=/\[(Folie|Seite) \d+\]/.test(raw)?cleanText(raw,1)||raw:raw;let text;
  if(!S.ai)text=sheetify(ruleNote(m.name,src));
  else{const bl=noteBlocks(src,S.ai.ctx>=20000?5000:450).slice(0,90),np=bl.length;
   // Zwischenstand speichern: bricht die KI ab, geht es beim nächsten Tippen ab dem letzten fertigen Block weiter
@@ -865,14 +890,14 @@ async function makeNote(m,btn){const raw=await matText(m),src=/\[(Folie|Seite) \
     if(S.ai.kind==='local'){r.lines=r.lines.filter(l=>verify(lineBody(l),ctx)&&(!/^BSP/.test(l)||factScore(lineBody(l),ctx)>=.8));if(r.titel&&(factScore(r.titel,ctx)<.5||(r.titel.match(/[A-Za-zÄÖÜäöüß]{8,}/g)||[]).some(w=>!ctx.toLowerCase().includes(w.toLowerCase().slice(0,w.length-1)))))r.titel=''}}catch(e){if(/GPU|Grafik|neu starten/i.test(e.message||''))throw e;console.warn('Block',k,e)}
    res.push(r);await S.store.set('notes',did,{id:did,draft:true,v:3,chars:src.length,res});await new Promise(r=>setTimeout(r,S.ai.kind==='local'?800:100))}
   const out=['# '+m.name],seenL=new Set(),seenH=new Set();bl.forEach((b,k)=>{const r=res[k]||{lines:[]};let ls=r.lines||[];
-   if(ls.filter(l=>!/^MERKE/.test(l)).length<2){const rn=ruleNote('',b.sl.map((s,i)=>`[Folie ${i+1}]\n`+(s.title?s.title+'\n':'')+s.lines.join('\n')).join('\n\n')).split('\n').filter(l=>l&&!/^#{1,2}\s/.test(l));ls=[...rn.slice(0,6),...ls.filter(l=>/^MERKE/.test(l))]}
+   if(ls.filter(l=>!/^MERKE/.test(l)).length<2){const rn=ruleNote('',b.sl.map((s,i)=>`[Folie ${i+1}]\n`+(s.title?s.title+'\n':'')+s.lines.join('\n')).join('\n\n')).split('\n').filter(l=>l&&!/^(#{1,2}\s|%%p )/.test(l));ls=[...rn.slice(0,6),...ls.filter(l=>/^MERKE/.test(l))]}
    const aiTxt=ls.join(' ').toLowerCase().replace(/\*\*/g,''),miss=b.sl.length<2?[]:b.sl.filter(x=>x.title&&x.lines.length>=2&&factScore(x.lines.join(' '),aiTxt)<.4&&!/^(Gliederung|Inhalt|Literatur|Quellen|Lernziele)/i.test(x.title));
    {const src=b.sl.map(x=>x.lines.join(' ')).join(' '),tw=[...new Set((src.match(/[A-Za-zÄÖÜäöüß]{7,}|\d+(?:[.,]\d+)?\s?[°%]/g)||[]).map(w=>w.toLowerCase().replace(/\s/g,'')))],aiN=aiTxt.replace(/\s/g,''),hit=tw.filter(w=>aiN.includes(w.slice(0,Math.max(6,w.length-3)))).length;
-    if(tw.length>=5&&hit/tw.length<.55){const rl=ruleNote('',b.sl.map((x,i)=>`[Folie ${i+1}]\n${x.title}\n${x.lines.join('\n')}`).join('\n\n')).split('\n').filter(l=>l&&!/^#{1,2}\s/.test(l));const mk=ls.filter(l=>/^MERKE:/i.test(l));if(rl.length>=2){ls=[...rl.slice(0,12),...mk];miss.length=0}}}
-   const extra=miss.map(x=>({h:x.title,ls:ruleNote('',`[Folie 1]\n${x.title}\n${x.lines.join('\n')}`).split('\n').filter(l=>l&&!/^#{1,2}\s/.test(l)).slice(0,6)}));
+    if(tw.length>=5&&hit/tw.length<.55){const rl=ruleNote('',b.sl.map((x,i)=>`[Folie ${i+1}]\n${x.title}\n${x.lines.join('\n')}`).join('\n\n')).split('\n').filter(l=>l&&!/^(#{1,2}\s|%%p )/.test(l));const mk=ls.filter(l=>/^MERKE:/i.test(l));if(rl.length>=2){ls=[...rl.slice(0,12),...mk];miss.length=0}}}
+   const extra=miss.map(x=>({h:x.title,ls:ruleNote('',`[Folie 1]\n${x.title}\n${x.lines.join('\n')}`).split('\n').filter(l=>l&&!/^(#{1,2}\s|%%p )/.test(l)).slice(0,6)}));
    const key=l=>lineBody(l).toLowerCase().replace(/[^a-zäöüß0-9]/g,'').slice(0,60);const dup=ls.filter(l=>seenL.has(key(l))).length;ls=ls.filter(l=>!seenL.has(key(l)));
    const h=(r.titel||b.sl[0].title||'Abschnitt '+(k+1)),hk=h.toLowerCase().replace(/[^a-zäöüß]/g,'');const skip=!ls.length||dup>=2&&ls.length<2||seenH.has(hk)&&ls.length<3;
-   if(!skip){ls.forEach(l=>seenL.add(key(l)));const lastH=[...out].reverse().find(x=>/^## /.test(x));if(lastH==='## '+h)out.push(...ls);else{seenH.add(hk);out.push('## '+h,...ls)}}
+   if(!skip){ls.forEach(l=>seenL.add(key(l)));const lastH=[...out].reverse().find(x=>/^## /.test(x));if(lastH==='## '+h)out.push(...ls);else{seenH.add(hk);if(b.sl[0]&&b.sl[0].pg!=null)out.push('%%p '+b.sl[0].pg);out.push('## '+h,...ls)}}
    for(const e of extra)if(e.ls.length){out.push('## '+e.h,...e.ls);e.ls.forEach(l=>seenL.add(key(l)))}});
   text=sheetify(out.join('\n'));await S.store.del('notes',did).catch(()=>{})}
  const n={id:m.id,mat:m.id,name:m.name,text,ai:S.ai?S.ai.kind:'none',created:Date.now()};await S.store.set('notes',m.id,n);return n}
