@@ -298,8 +298,9 @@ async function ocr(blob){const r=await S.ai('Schreibe den gesamten Text auf dies
 // PDF-Text sauber zusammensetzen: Schatten-Doppeltext entfernen, Wortteile ohne Lücke zusammenfügen
 function pdfPage(items){const seen=[];let o='',p=null;
  for(const it of items){const s=it.str||'',x=it.transform[4],y=it.transform[5],h=Math.abs(it.transform[3])||Math.abs(it.transform[0])||10;
+  if(!s.trim()&&(it.width||0)>h*1.6&&p&&Math.abs(p.y-y)<=p.h*.5&&!/(^|\n)\s*[•▪◦●–-]?\s*$/.test(o)){o=o.replace(/[ \t]+$/,'')+' | ';p={y,h,end:x+(it.width||0)};continue}
   if(s.trim()){if(seen.some(q=>q.s===s&&Math.abs(q.x-x)<h*.6&&Math.abs(q.y-y)<h*.6))continue;seen.push({s,x,y})}
-  if(p){if(Math.abs(p.y-y)>p.h*.5)o=o.replace(/[ \t]+$/,'')+'\n';else{const gap=x-p.end;if((gap>p.h*.15||/[a-zäöüß]$/.test(o)&&/^[A-ZÄÖÜ]/.test(s))&&!/\s$/.test(o)&&!/^\s/.test(s))o+=' '}}
+  if(p){if(Math.abs(p.y-y)>p.h*.5)o=o.replace(/[ \t]+$/,'')+'\n';else{const gap=x-p.end;if(gap>p.h*1.6&&o&&!/\s$/.test(o)&&!/(^|\n)\s*[•▪◦●–-]$/.test(o)){o+=' | '}else if((gap>p.h*.15||/[a-zäöüß]$/.test(o)&&/^[A-ZÄÖÜ]/.test(s))&&!/\s$/.test(o)&&!/^\s/.test(s))o+=' '}}
   o+=s;if(it.hasEOL){o=o.replace(/[ \t]+$/,'')+'\n';p=null}else p={y,h,end:x+(it.width||0)}}
  return o.replace(/[ \t]{2,}/g,' ').replace(/\n{3,}/g,'\n\n').trim()}
 // Kopf-/Fußzeilen und Seitenzahlen entfernen, die auf vielen Seiten gleich sind
@@ -309,7 +310,7 @@ function pdfClean(pages){const key=l=>l.trim().replace(/\d+/g,'#').toLowerCase()
  return pages.map((pg,i)=>'[Seite '+(i+1)+']\n'+pg.split('\n').filter(l=>{const k=key(l);return k&&!/^#$|^seite #|^# ?\/ ?#$/.test(k)&&!(cnt[k]>=lim&&pages.length>=4)}).join('\n')).join('\n\n')}
 async function pdfText(f,prog){await lib(PDFJS);const P=window.pdfjsLib;P.GlobalWorkerOptions.workerSrc=PDFW;
  const doc=await P.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise;const out=[];
- for(let i=1;i<=doc.numPages;i++){const tc=await(await doc.getPage(i)).getTextContent();out.push(pdfPage(tc.items));prog(i/doc.numPages)}
+ for(let i=1;i<=doc.numPages;i++){const tc=await(await doc.getPage(i)).getTextContent();{const ls=pdfPage(tc.items).split('\n').filter(l=>l.trim());pdfTable(ls);out.push(ls.join('\n'))}prog(i/doc.numPages)}
  let t=pdfClean(out);
  if(t.replace(/\[Seite \d+\]|\s/g,'').length<doc.numPages*40){ // eingescannt
   const n=Math.min(doc.numPages,20),o2=[];
@@ -502,17 +503,26 @@ const BUL=/^[•\-–*▪●◦·o]\s+|^[•▪●◦·]/;
 const ENDW=/\b(der|die|das|den|dem|des|ein|eine|einer|eines|einem|und|oder|in|im|mit|von|zu|zur|zum|bei|aus|für|auf|an|am|als|deren|dessen|wie|bzw\.|sowie|zwischen|über|unter|nach|vor|durch|ohne|um|bis|pro|je|sich|sind|ist|wird|werden|kann|können|eines|einen|keine|kein|nicht|sehr|so|wie|dass|weil|wenn|da|zwar|aber|auch|noch|mehr|weniger)$/i;
 function reflow(ls){const out=[],bul=[];
  for(let l of ls){l=l.trim();if(!l)continue;const i=out.length-1,p=i>=0?out[i]:null,isB=BUL.test(l);
-  if(p!==null&&!isB){const lastLow=/(^|\s)[a-zäöüß][^\s]*$/.test(p);
+  if(p!==null&&!isB&&!TROW.test(l)&&!TROW.test(p)){const lastLow=/(^|\s)[a-zäöüß][^\s]*$/.test(p);
    if(/[A-Za-zäöüß]-$/.test(p)&&/^[a-zäöüß]/.test(l)){out[i]=p.slice(0,-1)+l;continue}
-   if(/[,(]$/.test(p)||/:$/.test(p)&&/^[a-zäöüß]/.test(l)||!/[.!?;]$/.test(p)&&!/:$/.test(p)&&(/^[a-zäöüß(]/.test(l)||ENDW.test(p)||lastLow&&(bul[i]||p.length>=30))){out[i]=p+' '+l;continue}}
+   if(/(?:^|\s)(ca|bzw|vgl|ggf|evtl|inkl|z\. ?B|d\. ?h|u\. ?a|v\. ?a|s\. ?o|M|Mm|N|Nn|Lig|Ligg|A|V|R|Proc|Art|Artt|Tub|For|Fa|Std|Min|Nr|Abb)\.$/.test(p)||/^[)\]]/.test(l)||/[\d°%]$/.test(p)&&bul[i]||bul[i]&&!/[.!?:;]$/.test(p)&&l.split(' ').length<=3&&!/:$/.test(l)||/[,(]$/.test(p)||/:$/.test(p)&&/^[a-zäöüß]/.test(l)||!/[.!?;]$/.test(p)&&!/:$/.test(p)&&(/^[a-zäöüß(]/.test(l)||ENDW.test(p)||lastLow&&(bul[i]||p.length>=30))){out[i]=p+' '+l;continue}}
   out.push(l);bul.push(isB)}
  return out}
 const isRef=l=>/\(\d{4}\)|\b(19|20)\d\d\b.*\b(Verlag|Springer|Thieme|Elsevier|Press|Publications?)\b|\bet al\.|^vgl\.|^n\. [A-Z]|^Quelle\b|^https?:/i.test(l)&&l.length<160;
+// PDF-Tabellen: Spalten sind durch " | " getrennt (große Lücke im PDF). Kopfzeile + Zeilen → "Name – Spalte: Wert; …"
+function pdfTable(ls){const cells=l=>l.split(' | ').map(x=>x.trim());let i=0;
+ while(i<ls.length){const h=cells(ls[i]);if(h.length>=3&&h.every(x=>x.length<=30)){const rows=[];let j=i+1,cur=null;
+   while(j<ls.length){const c=cells(ls[j]);if(cur&&cur.length<h.length){if(c.length===1&&/^[a-zäöüß(]/.test(c[0]))cur[cur.length-1]+=' '+c[0];else cur.push(...c);j++;if(cur.length>=h.length){rows.push(cur);cur=null}continue}
+    if(c.length>=2){if(c.length>=h.length){rows.push(c);j++;continue}cur=c;j++;continue}break}
+   if(rows.length&&rows.every(r=>r.length===h.length)){ls.splice(i,j-i,...rows.map(r=>r[0]+' – '+r.slice(1).map((v,k)=>h[k+1]+': '+v).join('; ')));i+=rows.length;continue}}
+  i++}
+ for(let k=0;k<ls.length;k++)ls[k]=ls[k].replace(/ \| /g,' ')}
 function slides(t){const pdf=/\[Seite \d+\]/.test(t)&&!/\[Folie \d+\]/.test(t);const raw=t.split(/\[(?:Folie|Seite) \d+\]\n?/).filter(b=>b.trim());const blocks=raw.length?raw:[t];const out=[],seen=new Set();
  for(const b of blocks){const ls0=b.split('\n').map(x=>x.trim()).filter(x=>x&&!/^Notizen:?$/.test(x)&&!/^\d{1,3}$/.test(x));if(!ls0.length)continue;
   const refs=ls0.filter(isRef).length,dates=ls0.filter(l=>/^\d{1,2}\.\d{1,2}\.(\d{2,4})?\s/.test(l)).length;
   if(refs>=2&&refs>=ls0.length*.4||/^Literatur/i.test(ls0[0])||/^Literatur$/i.test(ls0[ls0.length-1])&&refs>=1||dates>=3)continue;
   if(ls0.length<=7&&ls0.some(l=>/Universit|Klinik|Abt\.|Hochschule|Institut|Dozent|Referent|Vorlesung|Seminar|Schule für|Berufsfachschule|Fachschule|Akademie|Ausbildungsjahr|Semester|Kurs \d/.test(l))&&!ls0.some(l=>/:|•/.test(l)))continue;
+  if(pdf){pdfTable(ls0);if(ls0.length>1&&!BUL.test(ls0[1])&&!/ \| /.test(ls0[1])&&ls0[1].length<45&&ls0[0].length<70&&(/-$/.test(ls0[0])||/\s(der|die|das|des|dem|den|und|oder|für|mit|von|im|in|zur|zum|bei|nach|zwischen|am|an|auf)$/i.test(ls0[0])||/^[a-zäöüß)]/.test(ls0[1]))){ls0[0]=/[a-zäöüß]-$/.test(ls0[0])&&/^[a-zäöüß]/.test(ls0[1])?ls0[0].slice(0,-1)+ls0[1]:/-$/.test(ls0[0])?ls0[0]+ls0[1]:ls0[0]+' '+ls0[1];ls0.splice(1,1)}}
   let title=ls0[0].replace(BUL,'').trim(),body=ls0.slice(1);if(title.length>80||/[.!?]$/.test(title)){title='';body=ls0}
   const lines=(pdf?reflow(body):body.map(l=>l.replace(/^Notizen:\s*/,''))).filter(l=>!isRef(l)&&l.toLowerCase()!==title.toLowerCase()).map(l=>l.replace(/\s{2,}/g,' '));
   const key=(title+'|'+lines.join('|')).toLowerCase();if(seen.has(key))continue;seen.add(key);
