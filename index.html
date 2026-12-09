@@ -902,7 +902,11 @@ async function makeNote(m,btn){const raw=await matText(m),src=/\[(Folie|Seite) \
   text=sheetify(out.join('\n'));await S.store.del('notes',did).catch(()=>{})}
  const n={id:m.id,mat:m.id,name:m.name,text,ai:S.ai?S.ai.kind:'none',created:Date.now()};await S.store.set('notes',m.id,n);return n}
 async function savePdf(el,fn){await lib(H2P);
- const _b=await html2pdf().set({margin:[10,8,12,8],filename:fn,image:{type:'jpeg',quality:.92},html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff',windowWidth:900},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:['css','legacy'],before:'.pbreak',avoid:['h3','li','p','.msub','.zhead','.msec']}}).from(el).outputPdf('blob');
+ const opt={margin:[10,8,12,8],filename:fn,image:{type:'jpeg',quality:.92},html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff',windowWidth:900},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:['css','legacy'],avoid:['h3','li','p','.msub','.zhead','.msec']}};
+ // Jeder Zettel einzeln rendern: ein großes Bild aller Zettel sprengt sonst die maximale Canvas-Höhe (leere PDF bei vielen Zetteln)
+ const parts=[...el.querySelectorAll(':scope > .paper')];let _b;
+ if(parts.length>1){let w=html2pdf().set(opt).from(parts[0]).toPdf();for(const [k,pe] of parts.slice(1).entries())w=w.get('pdf').then(pdf=>{pdf.addPage();status('PDF wird erstellt … Zettel '+(k+2)+' von '+parts.length)}).from(pe).toContainer().toCanvas().toPdf();_b=await w.outputPdf('blob')}
+ else _b=await html2pdf().set(opt).from(el).outputPdf('blob');
  const blob=_b.type?_b:new Blob([_b],{type:'application/pdf'}),file=new File([blob],fn,{type:'application/pdf'});
  if(IS_MOBILE&&navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file],title:fn});status('PDF bereit.');return}catch(err){if(err.name==='AbortError')return}}
  const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=fn;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);status('PDF gespeichert: '+fn+' (im Download-Ordner)')}
