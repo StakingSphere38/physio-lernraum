@@ -91,7 +91,7 @@ dialog::backdrop{background:#0008}
   <div class="drop" id="drop" tabindex="0" role="button" aria-label="Dateien hochladen">
    <svg viewBox="0 0 120 170" aria-hidden="true"><defs><linearGradient id="vg" x1="0" x2="1"><stop offset="0" stop-color="#ff8a6e"/><stop offset="1" stop-color="#ff6b4a"/></linearGradient></defs><g id="spine"></g></svg>
    <div><h2>Unterlagen hier ablegen</h2>
-    <p style="margin:0 0 12px">PDF, PowerPoint (.pptx), Word (.docx), Text oder Fotos (gedruckter Text klappt gut, Handschrift nur mäßig). Antippen zum Auswählen, oder Dateien hierher ziehen.</p>
+    <p style="margin:0 0 12px">PDF, PowerPoint (.pptx), Word (.docx), Text oder Fotos, auch von handschriftlichen Mitschriften und Karteikarten. Antippen zum Auswählen, oder Dateien hierher ziehen.</p>
     <div class="row" onclick="event.stopPropagation()"><div style="flex:1 1 200px"><label for="fachIn">Fach oder Thema</label><input id="fachIn" list="fachList" placeholder="z. B. Anatomie"></div></div>
     <datalist id="fachList"></datalist>
    </div>
@@ -201,7 +201,26 @@ const TESS='https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.j
 async function tessOcr(blob,label){await lib(TESS);
  if(!tw){status('Texterkennung wird vorbereitet (einmalig ca. 15 MB) …');tw=await Tesseract.createWorker('deu',1,{logger:m=>{if(m.status==='recognizing text')status('Lese Text'+(label?' aus '+label:'')+' … '+Math.round((m.progress||0)*100)+' %')}})}
  const r=await tw.recognize(blob);status('');return(r.data.text||'').replace(/\n{3,}/g,'\n\n').trim()}
-async function ocrAny(blob,label){return await canAiImg()?ocr(blob):tessOcr(blob,label)}
+// Handschrift-KI auf dem Gerät (LFM3-VL-2B über Transformers.js, WebGPU)
+const TJS='https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js',VLM_ID='onnx-community/LFM3-VL-2B-ONNX';
+let vlm=null,vlmP=null;
+async function vlmFree(){if(vlm){try{await vlm.model.dispose()}catch(e){}vlm=null;vlmP=null}}
+async function vlmLoad(){if(vlm)return vlm;if(vlmP)return vlmP;
+ vlmP=(async()=>{if(eng){try{await eng.unload()}catch(e){}eng=null;engP=null;engId=''}
+  const T=await import(TJS);const files={};
+  const prog=p=>{if(p.status==='progress'&&p.total){files[p.file]=[p.loaded,p.total];let a=0,b=0;for(const[x,y]of Object.values(files)){a+=x;b+=y}status('Handschrift-KI wird geladen (nur beim ersten Mal, ca. 1,5 GB): '+Math.round(a/b*100)+' %')}};
+  const model=await T.AutoModelForImageTextToText.from_pretrained(VLM_ID,{device:'webgpu',dtype:{vision_encoder:'fp16',embed_tokens:'fp16',decoder_model_merged:'q4f16'},progress_callback:prog});
+  const processor=await T.AutoProcessor.from_pretrained(VLM_ID);status('');return vlm={T,model,processor}})();
+ try{return await vlmP}catch(e){vlmP=null;throw e}}
+async function vlmOcr(blob,label){const{T,model,processor}=await vlmLoad();const image=await T.RawImage.fromBlob(await shrink(blob));
+ const messages=[{role:'user',content:[{type:'image'},{type:'text',text:'Transkribiere den gesamten Text auf diesem Bild wortgetreu, auch handschriftlichen Text. Das Bild stammt aus der Physiotherapie-Ausbildung (Fachbegriffe auf Deutsch und Latein). Behalte Zeilenumbrüche, Aufzählungen und die Zuordnung von Begriff und Erklärung bei. Gib nur den abgeschriebenen Text aus, ohne Kommentar.'}]}];
+ const prompt=processor.apply_chat_template(messages,{add_generation_prompt:true,enable_thinking:false});const inputs=await processor(image,prompt,{add_special_tokens:false});
+ status('Lese '+(label||'Bild')+' mit der Handschrift-KI … (20 bis 60 Sekunden)');
+ const out=await model.generate({...inputs,do_sample:false,max_new_tokens:1200,repetition_penalty:1.1});const n=inputs.input_ids.dims.at(-1);
+ status('');return processor.batch_decode(out.slice(null,[n,null]),{skip_special_tokens:true})[0].trim()}
+async function ocrAny(blob,label){if(await canAiImg())return ocr(blob);
+ if(hasGPU&&lsGet('pl_hw')!=='off'){try{return await vlmOcr(blob,label)}catch(e){console.warn('Handschrift-KI fehlgeschlagen',e);await vlmFree();status('Die Handschrift-KI lief auf diesem Gerät nicht ('+String(e.message||e).slice(0,80)+'). Ich nutze die einfache Texterkennung.')}}
+ return tessOcr(blob,label)}
 async function canAiImg(){try{return !!(S.ai&&(await S.ai.limits?.())?.images)}catch(e){return false}}
 async function shrink(blob){try{const b=await createImageBitmap(blob);const k=Math.min(1,1600/Math.max(b.width,b.height));const c=document.createElement('canvas');c.width=b.width*k;c.height=b.height*k;c.getContext('2d').drawImage(b,0,0,c.width,c.height);return await new Promise(r=>c.toBlob(r,'image/jpeg',.85))}catch(e){return blob}}
 async function ocr(blob){const r=await S.ai('Schreibe den gesamten Text auf diesem Bild (Folie, Mitschrift oder Buchseite aus der Physiotherapie-Ausbildung) vollständig auf Deutsch ab. Beschreibe Abbildungen kurz in [eckigen Klammern]. Gib nur den Inhalt aus, keinen Kommentar.',{images:[await shrink(blob)],modelTier:'quick'});return r.text}
@@ -272,7 +291,7 @@ let eng=null,engId='',engP=null;
 function lmProg(p){$('#lmProgW').hidden=false;$('#lmBar').style.width=Math.round((p.progress||0)*100)+'%';$('#lmInfo').textContent=(p.progress<1?'Lade KI … '+Math.round((p.progress||0)*100)+' %':'KI bereit.')+(p.text?' ('+String(p.text).slice(0,90)+')':'');if(p.progress<1)status('Die App-eigene KI wird geladen: '+Math.round((p.progress||0)*100)+' %. Beim ersten Mal dauert das ein paar Minuten.');else status('')}
 async function engine(){const id=LM[lsGet('pl_lm')||'mittel'].id;if(eng&&engId===id)return eng;if(engP&&engId===id)return engP;
  if(!hasGPU)throw new Error('Dieser Browser kann die App-eigene KI nicht ausführen (WebGPU fehlt). Nutze ein aktuelles Chrome, Edge oder Safari, oder unter „Mehr“ den Modus „Ohne KI“.');
- engId=id;engP=(async()=>{const w=await import(WL);if(eng){try{await eng.unload()}catch(e){}eng=null}eng=await w.CreateMLCEngine(id,{initProgressCallback:lmProg});return eng})();
+ engId=id;engP=(async()=>{await vlmFree();const w=await import(WL);if(eng){try{await eng.unload()}catch(e){}eng=null}eng=await w.CreateMLCEngine(id,{initProgressCallback:lmProg});return eng})();
  try{const e=await engP;status('');return e}catch(e){engP=null;engId='';throw new Error('Die App-eigene KI konnte nicht starten ('+(e.message||e)+'). Tipp: unter „Mehr“ eine kleinere KI wählen.')}}
 const clean=t=>String(t||'').replace(/<think>[\s\S]*?(<\/think>|$)/g,'').trim();
 function mkLM(){const run=async(input,opts={})=>{const e=await engine();
