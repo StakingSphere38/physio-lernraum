@@ -465,7 +465,7 @@ function ruleCards(text,n){const out=[],seen=new Set(),add=(q,a,k)=>{q=q.trim();
   add(`${s.title.replace(/:$/,'')}: Was gehört dazu?`,it.map(x=>'• '+x).join('\n'),2)}
  const f=tf(ss.map(s=>s.lines.join('\n')).join('\n')),top=Object.entries(f).filter(([w,c])=>c>=2&&w.length>=6).sort((a,b)=>b[1]-a[1]).slice(0,80).map(x=>x[0]);
  const topL=[...top].sort((a,b)=>b.length-a.length);for(const s2 of sents(text)){if(out.length>=n*2)break;if(s2.length<40||!(/[.!]$/.test(s2)||/\b(ist|sind|wird|werden|hat|haben|kann|können|liegt|besitzen|besteht|bestehen|erfolgt|führt|beträgt|berechnet|beschreibt|ermöglichen|bedingt|erreicht|erreichen|entsteht|steigen|steigt)\b/.test(s2)))continue;for(const w of topL){const re=new RegExp('(?<![\\p{L}-])'+reEsc(w)+'(?![\\p{L}-])','iu'),m=s2.match(re);if(m&&/^\p{Lu}/u.test(m[0])&&m.index>0){add('Lückentext: '+s2.replace(re,'_____'),m[0],3);break}}}
- return out.sort((a,b)=>a.k-b.k).slice(0,n)}
+ const g=[0,1,2,3].map(k=>out.filter(c=>c.k===k)),res=[];for(let i=0;res.length<Math.min(n,out.length);i++)for(const k of [0,1,2,3,0])if(g[k].length&&res.length<n)res.push(g[k].shift());return res}
 function ruleNote(name,t){const out=['# '+name];
  for(const s of slides(t)){if(!s.lines.length&&!/[:=]/.test(s.title))continue;out.push('## '+(s.title||'Abschnitt'));const td=s.title&&defOf(s.title);if(td&&td.term)out.push('DEF: '+td.term+' = '+td.expl);
   for(const l of s.lines.slice(0,16)){const c=strip(l);if(!c)continue;const d=defOf(c);
