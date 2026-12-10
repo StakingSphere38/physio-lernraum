@@ -500,11 +500,11 @@ async function pickModel(key){const r=await fetch(GAPI+'models?pageSize=200',{he
  return[...fl,...ok.filter(n=>n==='gemini-flash-latest')]}
 // ---------- App-eigene KI (WebLLM, läuft im Browser über WebGPU) ----------
 const WL='https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm';
-const LM={klein:{id:'Qwen3-0.6B-q4f16_1-MLC',l:'Klein: ca. 0,5 GB, für ältere Handys, einfachste Qualität'},mittel:{id:'Qwen3-1.7B-q4f16_1-MLC',l:'Mittel: ca. 1 GB, für die meisten Handys'},gross:{id:'Qwen3-4B-q4f16_1-MLC',l:'Groß: ca. 2,3 GB, für PCs und Laptops mit Grafikkarte'},pc:{id:'Qwen3.5-4B-q4f16_1-MLC',l:'PC Plus: ca. 3 GB, neueste KI, beste Lernzettel am PC'},profi:{id:'Qwen3-8B-q4f16_1-MLC',l:'Profi: ca. 4,5 GB, nur für Gaming-PCs (mind. 6 GB Grafikspeicher)'}};
+const LM={cpu:{id:'onnx-community/Qwen3-0.6B-ONNX',cpu:1,l:'Ohne Grafikkarte: ca. 0,6 GB, rechnet mit dem Prozessor, langsam, läuft aber auf jedem Gerät'},klein:{id:'Qwen3-0.6B-q4f16_1-MLC',l:'Klein: ca. 0,5 GB, für ältere Handys, einfachste Qualität'},mittel:{id:'Qwen3-1.7B-q4f16_1-MLC',l:'Mittel: ca. 1 GB, für die meisten Handys'},gross:{id:'Qwen3-4B-q4f16_1-MLC',l:'Groß: ca. 2,3 GB, für PCs und Laptops mit Grafikkarte'},pc:{id:'Qwen3.5-4B-q4f16_1-MLC',l:'PC Plus: ca. 3 GB, neueste KI, beste Lernzettel am PC'},profi:{id:'Qwen3-8B-q4f16_1-MLC',l:'Profi: ca. 4,5 GB, nur für Gaming-PCs (mind. 6 GB Grafikspeicher)'}};
 const hasGPU=!!navigator.gpu;
 // Ältere Grafikkarten (z. B. GTX 10xx) können kein shader-f16: dann dieselben KIs in der f32-Fassung laden (etwas größer, gleiche Antworten)
 let NOF16=lsGet('pl_nof16')==='1';const f16P=(hasGPU?navigator.gpu.requestAdapter({powerPreference:'high-performance'}).then(a=>{if(a){NOF16=!a.features.has('shader-f16');lsSet('pl_nof16',NOF16?'1':'')}}).catch(()=>{}):Promise.resolve());
-const lmId=k=>{const id=(LM[k]||LM.mittel).id;return NOF16?id.replace('q4f16_1','q4f32_1'):id};
+const lmId=k=>{const id=(LM[k]||LM.mittel).id;return NOF16&&!(LM[k]||{}).cpu?id.replace('q4f16_1','q4f32_1'):id};
 let eng=null,engId='',engP=null,lmOk=0;
 function lmProg(p){$('#lmProgW').hidden=false;$('#lmBar').style.width=Math.round((p.progress||0)*100)+'%';$('#lmInfo').textContent=(p.progress<1?'Lade KI … '+Math.round((p.progress||0)*100)+' %':'KI bereit.')+(p.text?' ('+String(p.text).slice(0,90)+')':'');if(lmQuiet)return;if(p.progress<1)status(lmHave(engId)||/cache/i.test(p.text||'')?'KI startet … '+Math.round((p.progress||0)*100)+' %':'Die App-eigene KI wird zum ersten Mal heruntergeladen: '+Math.round((p.progress||0)*100)+' %. Das dauert einmalig ein paar Minuten, danach startet sie schnell.');else status('')}
 let lmQuiet=false;
@@ -515,10 +515,24 @@ setTimeout(()=>{try{const id=lmId(lsGet('pl_lm')||'mittel');if(lsGet('pl_ai')===
 // Kleinere Blöcke = jeder Rechenschritt ist kurz, die Antwort kommt nur etwas später.
 const IS_MOBILE=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||navigator.userAgentData?.mobile;
 function tameGPU(e){try{const size=+(lsGet('pl_chunk')||(IS_MOBILE?128:256));for(const p of e.loadedModelIdToPipeline?.values?.()||[])if(p&&p.prefillChunkSize>size)p.prefillChunkSize=size}catch(err){console.warn('tameGPU',err)}}
-async function engine(quiet){await f16P;const id=lmId(lsGet('pl_lm')||'mittel');if(eng&&engId===id)return eng;if(engP&&engId===id){if(!quiet)lmQuiet=false;return engP}lmQuiet=!!quiet;
- if(!hasGPU)throw new Error('Dieser Browser kann die App-eigene KI nicht ausführen (WebGPU fehlt). Nutze ein aktuelles Chrome, Edge oder Safari, oder unter „Mehr“ den Modus „Ohne KI“.');
- engId=id;engP=(async()=>{await vlmFree();const w=await import(WL);if(eng){try{await eng.unload()}catch(e){}eng=null}lsSet('pl_lm_run',id);eng=await w.CreateMLCEngine(id,{initProgressCallback:lmProg});tameGPU(eng);if(!lmHave(id))lsSet('pl_lm_have',[(lsGet('pl_lm_have')||''),id].filter(Boolean).join('|'));lmQuiet=false;return eng})();
- try{const e=await engP;if(!quiet)status('');return e}catch(e){engP=null;engId='';if(!NOF16&&/f16/i.test(String(e&&e.message||e))){NOF16=true;lsSet('pl_nof16','1');return engine(quiet)}throw new Error('Die App-eigene KI konnte nicht starten ('+(e.message||e)+'). Tipp: unter „Mehr“ eine kleinere KI wählen.')}}
+// KI ohne Grafikkarte: Qwen3 0.6B über Transformers.js (WebAssembly, Prozessor). Gleiche Schnittstelle wie WebLLM.
+async function cpuEngine(id){const T=await import(TJS);const files={};const prog=p=>{if(p.status==='progress'&&p.total){files[p.file]=[p.loaded,p.total];let a=0,b=0;for(const[x,y]of Object.values(files)){a+=x;b+=y}lmProg({progress:b?a/b*.99:0})}};
+ const tok=await T.AutoTokenizer.from_pretrained(id,{progress_callback:prog});let model=null,last;
+ for(const dtype of['q4','int8','q8']){try{model=await T.AutoModelForCausalLM.from_pretrained(id,{dtype,device:'wasm',progress_callback:prog});break}catch(e){last=e}}
+ if(!model)throw last||new Error('Prozessor-KI konnte nicht geladen werden.');lmProg({progress:1});let stop=null;
+ const gen=async(req,onTok)=>{const msgs=req.messages.map(m=>({role:m.role,content:String(m.content).replace(/^\/no_think\s*/,'')}));
+  const inp=tok.apply_chat_template(msgs,{add_generation_prompt:true,return_dict:true,enable_thinking:false});stop=new T.InterruptableStoppingCriteria();let t='';
+  const streamer=new T.TextStreamer(tok,{skip_prompt:true,skip_special_tokens:true,callback_function:x=>{t+=x;onTok&&onTok(x)}});
+  await model.generate({...inp,max_new_tokens:Math.min(req.max_tokens||600,900),do_sample:(req.temperature??.3)>.05,temperature:Math.max(.05,req.temperature??.3),top_p:.9,repetition_penalty:1.1,streamer,stopping_criteria:stop});stop=null;return t};
+ return{cpu:true,interruptGenerate(){try{stop&&stop.interrupt()}catch(e){}},unload:async()=>{try{await model.dispose()}catch(e){}},
+  chat:{completions:{create:async req=>{if(req.stream){const q=[];let done=false,wake=null,err=null;gen(req,x=>{q.push(x);wake&&wake()}).catch(e=>err=e).finally(()=>{done=true;wake&&wake()});
+    return(async function*(){for(;;){if(q.length){yield{choices:[{delta:{content:q.shift()}}]};continue}if(done){if(err)throw err;return}await new Promise(r=>wake=r);wake=null}})()}
+   return{choices:[{message:{content:await gen(req)}}]}}}}}}
+async function engine(quiet){await f16P;if(!hasGPU&&!(LM[lsGet('pl_lm')]||{}).cpu)lsSet('pl_lm','cpu');const id=lmId(lsGet('pl_lm')||'mittel');if(eng&&engId===id)return eng;if(engP&&engId===id){if(!quiet)lmQuiet=false;return engP}lmQuiet=!!quiet;
+ engId=id;engP=(async()=>{await vlmFree();if(eng){try{await eng.unload()}catch(e){}eng=null}lsSet('pl_lm_run',id);if((LM[lsGet('pl_lm')]||{}).cpu)eng=await cpuEngine(id);else{const w=await import(WL);eng=await w.CreateMLCEngine(id,{initProgressCallback:lmProg})}tameGPU(eng);if(!lmHave(id))lsSet('pl_lm_have',[(lsGet('pl_lm_have')||''),id].filter(Boolean).join('|'));lmQuiet=false;return eng})();
+ try{const e=await engP;if(!quiet)status('');return e}catch(e){engP=null;engId='';if(!NOF16&&/f16/i.test(String(e&&e.message||e))){NOF16=true;lsSet('pl_nof16','1');return engine(quiet)}
+  // Grafikkarte geht gar nicht (kein Adapter, Treiber gesperrt, zu wenig Speicher): automatisch auf die Prozessor-KI wechseln
+  if(!(LM[lsGet('pl_lm')]||{}).cpu&&/WebGPU|adapter|requestDevice|GPU|f16|feature|memory|Speicher/i.test(String(e&&e.message||e))){console.warn('WebGPU-KI geht nicht, nehme Prozessor-KI',e);lsSet('pl_lm','cpu');status('Die Grafikkarte kann die KI nicht ausführen. Ich nutze jetzt die Prozessor-KI (langsamer, läuft aber).');return engine(quiet)}throw new Error('Die App-eigene KI konnte nicht starten ('+(e.message||e)+'). Tipp: unter „Mehr“ eine kleinere KI wählen.')}}
 const clean=t=>String(t||'').replace(/<think>[\s\S]*?(<\/think>|$)/g,'').trim();
 function mkLM(){const run=async(input,opts={})=>{chkStop();const sig=abortC?.signal;const e=sig?await Promise.race([engine(),new Promise((_,rej)=>sig.addEventListener('abort',()=>rej(new Error(STOPERR)),{once:true}))]):await engine();chkStop();
   const msgs=[{role:'system',content:'/no_think Du bist ein Lernassistent für die Physiotherapie-Ausbildung und antwortest immer auf Deutsch.'},...(typeof input==='string'?[{role:'user',content:input}]:input.map(m=>({role:m.role,content:m.content})))];
@@ -530,7 +544,7 @@ function mkLM(){const run=async(input,opts={})=>{chkStop();const sig=abortC?.sig
  const gpuDead=async()=>{try{const ad=await navigator.gpu.requestAdapter();if(!ad)return true;const d=await ad.requestDevice();d.destroy();return false}catch(e){return true}};
  const RESET='Die Grafikkarte hat sich kurz zurückgesetzt (das kann bei langen KI-Aufgaben passieren). Bitte den Browser einmal ganz schließen und neu öffnen, dann nochmal auf den Knopf tippen. Schon fertige Teile bleiben gespeichert.';
  const f=async(input,opts={})=>{try{const r=await run(input,opts);lmOk++;lsSet('pl_lm_run','');return r}catch(err){let msg=String(err&&err.message||err);
-   if(!GPUERR.test(msg))throw err;
+   if(!GPUERR.test(msg)||(LM[lsGet('pl_lm')]||{}).cpu)throw err;
    eng=null;engP=null;engId='';
    if(await gpuDead())throw new Error(RESET);
    // Grafikkarte kurz überlastet: KI neu starten und denselben Schritt einmal wiederholen
@@ -543,16 +557,16 @@ function mkLM(){const run=async(input,opts={})=>{chkStop();const sig=abortC?.sig
    if(!down){lsSet('pl_ai','none');setupAI();throw new Error('Der Grafikspeicher dieses Geräts reicht für die App-eigene KI leider nicht. Ich habe auf „Ohne KI“ umgestellt.')}
    lsSet('pl_lm',down);setupAI();throw new Error('Die KI „'+LM[cur].l.split(':')[0]+'“ war zu groß für den Grafikspeicher dieses Geräts. Ich habe auf „'+LM[down].l.split(':')[0]+'“ umgestellt. Bitte lade die Seite einmal neu (F5, am Handy nach unten ziehen) und tippe dann nochmal auf den Knopf.')}};
  f.limits=async()=>({images:false});f.ctx=4000;f.kind='local';return f}
-function aiMode(){return lsGet('pl_ai')||(hasGPU?'local':'none')}
+function aiMode(){return lsGet('pl_ai')||'local'}
 // Ist die Seite beim letzten Mal mitten im KI-Start abgestürzt (typisch am Handy bei zu wenig Speicher)?
 // Dann automatisch eine Stufe kleiner wählen.
 addEventListener('pagehide',()=>{if(!engP||eng)lsSet('pl_lm_run','')});
 function crashGuard(){const r=lsGet('pl_lm_run');if(!r)return;lsSet('pl_lm_run','');const cur=lsGet('pl_lm')||'mittel',down={profi:'pc',pc:'gross',gross:'mittel',mittel:'klein'}[cur];
  if(IS_MOBILE&&down&&LM[cur].id===r){lsSet('pl_lm',down);setTimeout(()=>status('Die KI „'+LM[cur].l.split(':')[0]+'“ war für dieses Gerät zu groß, die Seite ist dabei neu gestartet. Ich habe auf „'+LM[down].l.split(':')[0]+'“ umgestellt.'),800)}}
 // Welche KI passt zu diesem Gerät? (Grafikkarte über WebGPU, Arbeitsspeicher, Handy/PC)
-const LMRANK=['klein','mittel','gross','pc','profi'],lmName=k=>LM[k].l.split(':')[0];
-async function recLm(){if(!hasGPU)return{k:null,why:'Dieser Browser kann die App-eigene KI nicht ausführen.'};let ad=null;try{ad=await navigator.gpu.requestAdapter({powerPreference:'high-performance'})}catch(e){}
- if(!ad)return{k:null,why:'Auf diesem Gerät ist keine nutzbare Grafikkarte für die KI freigegeben.'};
+const LMRANK=['cpu','klein','mittel','gross','pc','profi'],lmName=k=>LM[k].l.split(':')[0];
+async function recLm(){if(!hasGPU)return{k:'cpu',why:'Dieser Browser hat keinen Grafikkarten-Zugang (WebGPU). Die KI rechnet deshalb mit dem Prozessor: langsamer, aber sie läuft. Schneller wird es mit aktuellem Chrome oder Edge.'};let ad=null;try{ad=await navigator.gpu.requestAdapter({powerPreference:'high-performance'})}catch(e){}
+ if(!ad)return{k:'cpu',why:'Der Browser gibt die Grafikkarte nicht frei (oft alter Treiber). Die KI rechnet deshalb mit dem Prozessor: langsamer, aber sie läuft. Tipp: Grafiktreiber und Chrome/Edge aktualisieren.'};
  if(!ad.features.has('shader-f16')){NOF16=true;lsSet('pl_nof16','1');return{k:'mittel',why:'Ältere Grafikkarte: Die App nutzt dafür eine passende Fassung der KI (etwas größerer Download). „Mittel“ läuft sicher, größere KIs brauchen mehr als 4 GB Grafikspeicher.'}}
  const inf=ad.info||{},v=((inf.vendor||'')+' '+(inf.architecture||'')+' '+(inf.description||'')).toLowerCase(),mem=navigator.deviceMemory||0,buf=ad.limits?.maxBufferSize||0;
  if(ad.isFallbackAdapter||inf.isFallbackAdapter)return{k:'klein',why:'Dieses Gerät rechnet die KI ohne echte Grafikkarte, daher nur die kleine.'};
@@ -567,12 +581,12 @@ function lmRecUI(){const el=$('#lmRec');if(!el)return;const r=S.rec,cur=$('#lmSe
  const over=LMRANK.indexOf(cur)>LMRANK.indexOf(r.k);
  el.innerHTML='<b>★ Empfohlen für dieses Gerät: „'+esc(lmName(r.k))+'“</b>. '+esc(r.why)+(over?'<br><b style="color:var(--co)">⚠ Die gewählte KI „'+esc(lmName(cur))+'“ ist größer als empfohlen.</b> Sie kann sehr langsam sein oder abstürzen. Startet sie nicht, stellt die App automatisch auf „'+esc(lmName(r.k))+'“ zurück und sagt dir Bescheid.':cur===r.k?' Diese ist gerade ausgewählt ✓':'')}
 function setupAI(){const mode=aiMode(),k=lsGet('pl_key'),m=lsGet('pl_model');
- S.ai=mode==='gemini'&&k&&m?mkGemini(k,m):mode==='local'&&hasGPU&&lsGet('pl_lm_ok')?mkLM():null;
+ S.ai=mode==='gemini'&&k&&m?mkGemini(k,m):mode==='local'&&lsGet('pl_lm_ok')?mkLM():null;
  document.querySelectorAll('[name=aim]').forEach(r=>r.checked=r.value===mode);$('#lmBox').hidden=mode!=='local';$('#gemBox').hidden=mode!=='gemini';
  $('#lmSel').innerHTML=Object.entries(LM).map(([k2,v])=>`<option value="${k2}" ${(lsGet('pl_lm')||'mittel')===k2?'selected':''}>${S.rec?.k===k2?'★ ':''}${esc(v.l)}${S.rec?.k===k2?' (empfohlen für dieses Gerät)':''}</option>`).join('');lmRecUI();
  $('#lmGo').textContent=lsGet('pl_lm_ok')?'KI testen':'KI herunterladen und starten';
  renderAll()}
-function aiLabel(){const mode=aiMode();if(mode==='none')return'Modus: Ohne KI (feste Regeln).';if(mode==='local')return!hasGPU?'Dieser Browser kann die App-eigene KI nicht ausführen. Bitte „Ohne KI“ oder Gemini wählen.':lsGet('pl_lm_ok')?'App-eigene KI eingerichtet ✓ ('+LM[lsGet('pl_lm')||'mittel'].l.split(':')[0]+')':'App-eigene KI noch nicht heruntergeladen.';return S.ai?'Gemini eingerichtet ✓ ('+lsGet('pl_model')+')':'Gemini: noch kein Schlüssel.'}
+function aiLabel(){const mode=aiMode();if(mode==='none')return'Modus: Ohne KI (feste Regeln).';if(mode==='local')return lsGet('pl_lm_ok')?'App-eigene KI eingerichtet ✓ ('+LM[lsGet('pl_lm')||'mittel'].l.split(':')[0]+')':'App-eigene KI noch nicht heruntergeladen.';return S.ai?'Gemini eingerichtet ✓ ('+lsGet('pl_model')+')':'Gemini: noch kein Schlüssel.'}
 document.querySelectorAll('[name=aim]').forEach(r=>r.onchange=()=>{lsSet('pl_ai',r.value);setupAI()});
 $('#lmSel').onchange=()=>{lsSet('pl_lm',$('#lmSel').value);lsSet('pl_lm_ok','');setupAI()};
 $('#lmGo').onclick=e=>busy(e.target,'Lädt …',async()=>{lsSet('pl_lm_ok','');const want=$('#lmSel').value;lsSet('pl_lm',want);const f=mkLM();let r;try{r=await f('Antworte nur mit dem Wort: Bereit');if(!r.text)throw new Error('Die KI hat nicht geantwortet.')}catch(err){const rk=S.rec?.k;if(rk&&LMRANK.indexOf(want)>LMRANK.indexOf(rk)){lsSet('pl_lm',rk);setupAI();throw new Error('Die KI „'+lmName(want)+'“ läuft auf diesem Gerät nicht ('+String(err.message||err).slice(0,120)+'). Ich habe auf die empfohlene „'+lmName(rk)+'“ zurückgestellt. Bitte die Seite einmal neu laden und dann „KI herunterladen und starten“ tippen.')}throw err}lsSet('pl_lm_ok','1');status('Die App-eigene KI („'+LM[lsGet('pl_lm')||'mittel'].l.split(':')[0]+'“) ist bereit. Ab jetzt startet sie aus dem Speicher des Geräts.')}).then(()=>setupAI());
@@ -600,7 +614,7 @@ const doInst=async()=>{if(instEv){instEv.prompt();const r=await instEv.userChoic
 $('#instBtn').onclick=doInst;$('#instGo').onclick=doInst;$('#instX').onclick=()=>{lsSet('pl_inst_x','1');instBar()};instBar();
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 // Update-Hinweis: läuft eine ältere Version (z. B. installierte App lange offen), Knopf zum Neuladen zeigen
-const APP_V='physio-lernraum-v71';
+const APP_V='physio-lernraum-v72';
 async function chkUpd(){try{const t=await(await fetch('sw.js',{cache:'no-store'})).text();const v=(t.match(/physio-lernraum-v\d+/)||[])[0];if(v&&v!==APP_V&&+v.split('-v')[1]>+APP_V.split('-v')[1]){let b=document.getElementById('updBar');if(!b){b=document.createElement('div');b.id='updBar';b.className='updbar';b.innerHTML='<span>Es gibt eine neue Version der App.</span><button id="updGo">Jetzt aktualisieren</button>';document.body.appendChild(b);b.querySelector('#updGo').onclick=async()=>{if(S.busy&&!confirm('Die KI arbeitet gerade. Trotzdem jetzt aktualisieren?'))return;try{const r=await navigator.serviceWorker?.getRegistration();await r?.update()}catch(e){}location.reload()}}}}catch(e){}}
 setTimeout(chkUpd,4000);setInterval(chkUpd,5*60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)chkUpd()});
 
